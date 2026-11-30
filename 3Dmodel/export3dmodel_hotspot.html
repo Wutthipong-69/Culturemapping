@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Model Viewer & Hotspot Editor</title>
+  <!-- โหลดไลบรารี Google Model Viewer -->
+  <script type="module" src="jslibrary/model-viewer.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { margin: 0; display: flex; height: 100vh; background: #121212; color: #f0f0f0; overflow: hidden; }
+    
+    /* ส่วนควบคุมด้านซ้าย */
+    .sidebar {
+      width: 340px;
+      background: #1e1e24;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      border-right: 1px solid #333;
+      overflow-y: auto;
+      z-index: 10;
+    }
+    h2 { margin: 0 0 5px 0; font-size: 1.2rem; color: #4cc9f0; }
+    .hint { font-size: 0.85rem; color: #aaa; margin: 0; line-height: 1.4; }
+    
+    .control-group {
+      background: #2b2b36;
+      padding: 12px;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    label { font-size: 0.85rem; font-weight: bold; color: #ddd; }
+    input[type="file"], input[type="text"] {
+      width: 100%;
+      padding: 8px;
+      border-radius: 5px;
+      border: 1px solid #444;
+      background: #18181f;
+      color: #fff;
+    }
+    button {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: bold;
+      transition: 0.2s;
+    }
+    .btn-primary { background: #4361ee; color: white; width: 100%; }
+    .btn-primary:hover:not(:disabled) { background: #3a56d4; }
+    .btn-primary:disabled { background: #444; color: #888; cursor: not-allowed; }
+    .btn-export { background: #06d6a0; color: #000; margin-top: auto; font-size: 1rem; }
+    .btn-export:hover { background: #05b888; }
+    .btn-danger { background: #ef476f; color: white; padding: 4px 8px; font-size: 0.75rem; }
+
+    /* รายการ Hotspot ใน Sidebar */
+    .hotspot-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+    .hotspot-item {
+      background: #18181f;
+      padding: 8px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid #333;
+    }
+    .badge {
+      background: #4cc9f0;
+      color: #000;
+      font-weight: bold;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 0.8rem;
+    }
+
+    /* พื้นที่แสดงโมเดล 3D */
+    .viewer-container { flex: 1; position: relative; background: radial-gradient(circle, #2a2a35 0%, #121212 100%); }
+    model-viewer { width: 100%; height: 100%; --poster-color: transparent; }
+
+    /* สไตล์ของ Hotspot บนโมเดล (รองรับ Occlusion ทั้งจาก visibility และ class occluded) */
+    .hotspot {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(20, 20, 28, 0.88);
+      border: 2px solid #4cc9f0;
+      border-radius: 20px;
+      padding: 4px 10px 4px 4px;
+      color: #fff;
+      cursor: grab;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+      /* ใช้ visibility ของ model-viewer ร่วมกับ transition */
+      visibility: var(--hotspot-visibility, visible);
+      opacity: 1;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+      user-select: none;
+    }
+    /* ซ่อนทันทีเมื่อถูกโมเดลบัง (ทั้งจากระบบภายใน model-viewer และคลาสเสริม) */
+    .hotspot[data-visibility="hidden"],
+    .hotspot.occluded {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      visibility: hidden !important;
+    }
+    .hotspot:active { cursor: grabbing; transform: scale(1.05); }
+    .hotspot-num {
+      background: #4cc9f0;
+      color: #000;
+      font-weight: bold;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+    }
+    .hotspot-label { font-size: 13px; white-space: nowrap; }
+    
+    /* สถานะไฟล์ปัจจุบัน */
+    .file-info { font-size: 0.78rem; color: #06d6a0; word-break: break-all; }
+  </style>
+</head>
+<body>
+
+  <div class="sidebar">
+    <h2>3D Hotspot Editor</h2>
+    <p class="hint">
+      • <b>กดปุ่มเพิ่มจุด</b> หรือ <b>คลิกบนโมเดล</b> (ขยับเมาส์ ≤ 6px) เพื่อเพิ่มจุด (สูงสุด 10 จุด)<br>
+      • <b>ลากที่ป้ายจุด</b> เพื่อย้ายตำแหน่งบนพื้นผิวโมเดล<br>
+      • <b>ลากพื้นที่ว่าง</b> เพื่อหมุนดูมุมมอง (ป้ายจะถูกบังอัตโนมัติเมื่ออยู่ด้านหลัง)
+    </p>
+
+    <div class="control-group">
+      <label for="glbUpload">1. อัปโหลดไฟล์โมเดล (.glb)</label>
+      <input type="file" id="glbUpload" accept=".glb" />
+      <div class="file-info" id="fileInfoDisplay">ไฟล์ปัจจุบัน: Astronaut.glb (ค่าเริ่มต้น)</div>
+      <label for="exportPathInput" style="margin-top:4px;">พาธไฟล์สำหรับหน้าเว็บ Export:</label>
+      <input type="text" id="exportPathInput" value="3models/Astronaut.glb" placeholder="เช่น 3models/car.glb" />
+    </div>
+
+    <div class="control-group">
+      <label>2. รายการจุด Hotspot (<span id="countDisplay">0</span>/10 จุด)</label>
+      <button type="button" class="btn-primary" id="addHotspotBtn">+ เพิ่มจุด Hotspot ใหม่</button>
+      <div class="hotspot-list" id="hotspotList"></div>
+    </div>
+
+    <button class="btn-export" id="exportBtn">ส่งออกเป็นไฟล์ HTML พร้อมใช้งาน</button>
+  </div>
+
+  <div class="viewer-container">
+    <!-- โมเดลตัวอย่างเริ่มต้นพร้อมจุด Hotspot 4 จุด -->
+    <model-viewer 
+      id="viewer" 
+      src="https://modelviewer.dev/shared-assets/models/Astronaut.glb" 
+      camera-controls 
+      shadow-intensity="1"
+      touch-action="none">
+    </model-viewer>
+  </div>
+
+  <script>
+    const viewer = document.getElementById('viewer');
+    const glbUpload = document.getElementById('glbUpload');
+    const fileInfoDisplay = document.getElementById('fileInfoDisplay');
+    const exportPathInput = document.getElementById('exportPathInput');
+    const addHotspotBtn = document.getElementById('addHotspotBtn');
+    const hotspotList = document.getElementById('hotspotList');
+    const countDisplay = document.getElementById('countDisplay');
+    const exportBtn = document.getElementById('exportBtn');
+
+    const MAX_HOTSPOTS = 10;
+    const MODEL_FOLDER = '3models/';
+
+    // ตัวแปรบันทึกชื่อไฟล์จริงและแหล่งที่มาตามโจทย์
+    let currentModelFileName = 'Astronaut.glb';
+    let modelUrl = 'https://modelviewer.dev/shared-assets/models/Astronaut.glb';
+
+    // ข้อมูล Hotspot เริ่มต้น 4 จุด (สามารถลบ/แก้ไข/ลากย้าย หรือเพิ่มใหม่ได้สูงสุด 10 จุด)
+    let hotspots = [
+      { id: 1, label: 'หมวกอวกาศ (Visor)', position: '-0.02m 1.72m 0.14m', normal: '0m 0.2m 0.98m' },
+      { id: 2, label: 'ชุดควบคุมหน้าอก', position: '0.01m 1.32m 0.18m', normal: '0m 0m 1m' },
+      { id: 3, label: 'ถุงมือขวา', position: '-0.38m 0.95m 0.15m', normal: '-0.8m 0m 0.6m' },
+      { id: 4, label: 'รองเท้าบูทซ้าย', position: '0.16m 0.12m 0.12m', normal: '0m 0.3m 0.95m' }
+    ];
+
+    let draggingHotspotId = null;
+
+    // 1. จัดการอัปโหลดไฟล์ *.glb
+    glbUpload.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      if (modelUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(modelUrl);
+      }
+
+      currentModelFileName = file.name;
+      modelUrl = URL.createObjectURL(file);
+
+      viewer.src = modelUrl;
+      fileInfoDisplay.textContent = `ไฟล์ปัจจุบัน: ${currentModelFileName}`;
+      exportPathInput.value = `${MODEL_FOLDER}${currentModelFileName}`;
+
+      hotspots = [];
+      renderAll();
+    });
+
+    // ฟังก์ชันเพิ่มจุด Hotspot (ใช้ร่วมกันทั้งปุ่มกดและการคลิกบนโมเดล)
+    function createHotspot(posStr, normStr) {
+      if (hotspots.length >= MAX_HOTSPOTS) {
+        alert(`สามารถเพิ่มจุด Hotspot ได้สูงสุด ${MAX_HOTSPOTS} จุดครับ`);
+        return;
+      }
+      const newId = hotspots.length + 1;
+      hotspots.push({
+        id: newId,
+        label: `จุดที่ ${newId}`,
+        position: posStr,
+        normal: normStr
+      });
+      renderAll();
+    }
+
+    // ปุ่มกดเพิ่มจุด Hotspot ใหม่ (วางลงบนพื้นผิวบริเวณกึ่งกลางมุมมองปัจจุบัน)
+    addHotspotBtn.addEventListener('click', () => {
+      if (hotspots.length >= MAX_HOTSPOTS) return;
+
+      const rect = viewer.getBoundingClientRect();
+      // สุ่มเยื้องจากจุดกึ่งกลางเล็กน้อยเพื่อไม่ให้ป้ายซ้อนทับกันสนิทเมื่อกดเพิ่มหลายครั้งติดกัน
+      const offsetX = (hotspots.length % 3 - 1) * 25;
+      const offsetY = (Math.floor(hotspots.length / 3) - 1) * 25;
+      const centerX = rect.left + rect.width / 2 + offsetX;
+      const centerY = rect.top + rect.height / 2 + offsetY;
+
+      const hit = viewer.positionAndNormalFromPoint(centerX, centerY);
+      if (hit) {
+        const posStr = `${hit.position.x.toFixed(4)}m ${hit.position.y.toFixed(4)}m ${hit.position.z.toFixed(4)}m`;
+        const normStr = `${hit.normal.x.toFixed(4)}m ${hit.normal.y.toFixed(4)}m ${hit.normal.z.toFixed(4)}m`;
+        createHotspot(posStr, normStr);
+      } else {
+        // กรณีจุดกึ่งกลางไม่โดนโมเดล ให้วางที่จุดศูนย์กลาง Bounding Box ของโมเดล
+        const center = viewer.getBoundingBoxCenter();
+        const posStr = `${center.x.toFixed(4)}m ${center.y.toFixed(4)}m ${center.z.toFixed(4)}m`;
+        createHotspot(posStr, '0m 0m 1m');
+      }
+    });
+
+    // 2. ตรวจจับการคลิกเพื่อปักหมุด (แยกแยะจากการหมุนกล้องด้วย dx <= 6px และ dy <= 6px)
+    let downX = 0;
+    let downY = 0;
+
+    viewer.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.hotspot')) return;
+      downX = e.clientX;
+      downY = e.clientY;
+    });
+
+    viewer.addEventListener('pointerup', (e) => {
+      if (draggingHotspotId !== null || e.target.closest('.hotspot')) return;
+
+      const dx = Math.abs(e.clientX - downX);
+      const dy = Math.abs(e.clientY - downY);
+
+      if (dx <= 6 && dy <= 6) {
+        const hit = viewer.positionAndNormalFromPoint(e.clientX, e.clientY);
+        if (hit) {
+          const posStr = `${hit.position.x.toFixed(4)}m ${hit.position.y.toFixed(4)}m ${hit.position.z.toFixed(4)}m`;
+          const normStr = `${hit.normal.x.toFixed(4)}m ${hit.normal.y.toFixed(4)}m ${hit.normal.z.toFixed(4)}m`;
+          createHotspot(posStr, normStr);
+        }
+      }
+    });
+
+    // 3. ระบบลากย้ายตำแหน่ง Hotspot บนพื้นผิวโมเดล 3D
+    window.addEventListener('pointermove', (e) => {
+      if (draggingHotspotId === null) return;
+
+      const hit = viewer.positionAndNormalFromPoint(e.clientX, e.clientY);
+      if (hit) {
+        const hs = hotspots.find(h => h.id === draggingHotspotId);
+        if (hs) {
+          hs.position = `${hit.position.x.toFixed(4)}m ${hit.position.y.toFixed(4)}m ${hit.position.z.toFixed(4)}m`;
+          hs.normal = `${hit.normal.x.toFixed(4)}m ${hit.normal.y.toFixed(4)}m ${hit.normal.z.toFixed(4)}m`;
+          
+          const el = viewer.querySelector(`[slot="hotspot-${hs.id}"]`);
+          if (el) {
+            el.dataset.position = hs.position;
+            el.dataset.normal = hs.normal;
+            viewer.updateHotspot({
+              name: `hotspot-${hs.id}`,
+              position: hs.position,
+              normal: hs.normal
+            });
+            updateOcclusion();
+          }
+        }
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (draggingHotspotId !== null) {
+        draggingHotspotId = null;
+        viewer.setAttribute('camera-controls', '');
+      }
+    });
+
+    // ฟังก์ชันตรวจสอบการบังป้ายข้อความ (Occlusion) เมื่อหมุนมุมกล้อง
+    function updateOcclusion() {
+      const orbit = viewer.getCameraOrbit();
+      if (!orbit) return;
+
+      // แปลงมุมกล้อง (theta, phi) เป็นเวกเตอร์ทิศทางจากโมเดลไปยังกล้อง
+      const sinPhi = Math.sin(orbit.phi);
+      const camDir = {
+        x: sinPhi * Math.sin(orbit.theta),
+        y: Math.cos(orbit.phi),
+        z: sinPhi * Math.cos(orbit.theta)
+      };
+
+      viewer.querySelectorAll('.hotspot').forEach((btn) => {
+        const normParts = (btn.dataset.normal || '0m 0m 1m').split(' ').map(v => parseFloat(v));
+        if (normParts.length === 3 && !normParts.some(isNaN)) {
+          // คำนวณ Dot Product ระหว่างเวกเตอร์พื้นผิว (Normal) กับทิศทางกล้อง
+          const dot = normParts[0] * camDir.x + normParts[1] * camDir.y + normParts[2] * camDir.z;
+          // หากค่าติดลบ (< -0.15) แสดงว่าพื้นผิวหันไปด้านตรงข้ามกับมุมกล้อง (อยู่ด้านหลังโมเดล)
+          if (dot < -0.15) {
+            btn.classList.add('occluded');
+          } else {
+            btn.classList.remove('occluded');
+          }
+        }
+      });
+    }
+
+    viewer.addEventListener('camera-change', updateOcclusion);
+    viewer.addEventListener('load', updateOcclusion);
+
+    // 4. ฟังก์ชันวาด Hotspot ทั้งบนตัวโมเดล 3D และรายการแก้ไขใน Sidebar
+    function renderAll() {
+      hotspots.forEach((h, index) => h.id = index + 1);
+      countDisplay.textContent = hotspots.length;
+
+      // เปิด/ปิดปุ่มเพิ่มจุดตามโควต้า 10 จุด
+      addHotspotBtn.disabled = hotspots.length >= MAX_HOTSPOTS;
+      addHotspotBtn.textContent = hotspots.length >= MAX_HOTSPOTS 
+        ? 'ครบจำนวนสูงสุด 10 จุดแล้ว' 
+        : '+ เพิ่มจุด Hotspot ใหม่';
+
+      viewer.querySelectorAll('.hotspot').forEach(el => el.remove());
+      hotspotList.innerHTML = '';
+
+      hotspots.forEach((hs) => {
+        const btn = document.createElement('button');
+        btn.className = 'hotspot';
+        btn.slot = `hotspot-${hs.id}`;
+        btn.dataset.position = hs.position;
+        btn.dataset.normal = hs.normal;
+        btn.dataset.visibilityAttribute = 'visible';
+
+        btn.innerHTML = `
+          <span class="hotspot-num">${hs.id}</span>
+          <span class="hotspot-label">${escapeHtml(hs.label)}</span>
+        `;
+
+        btn.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          draggingHotspotId = hs.id;
+          viewer.removeAttribute('camera-controls');
+        });
+
+        viewer.appendChild(btn);
+
+        const item = document.createElement('div');
+        item.className = 'hotspot-item';
+        item.innerHTML = `
+          <div class="badge">${hs.id}</div>
+          <input type="text" value="${escapeHtml(hs.label)}" placeholder="ระบุข้อความสั้นๆ..." />
+          <button class="btn-danger" title="ลบจุดนี้">ลบ</button>
+        `;
+
+        const input = item.querySelector('input');
+        input.addEventListener('input', (e) => {
+          hs.label = e.target.value;
+          btn.querySelector('.hotspot-label').textContent = hs.label;
+        });
+
+        const delBtn = item.querySelector('button');
+        delBtn.addEventListener('click', () => {
+          hotspots = hotspots.filter(item => item.id !== hs.id);
+          renderAll();
+        });
+
+        hotspotList.appendChild(item);
+      });
+
+      updateOcclusion();
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // 5. ส่งออกเป็นไฟล์ HTML พร้อมใช้งานทันที (แนบสคริปต์ซ่อนป้ายด้านหลังและอ้างอิงโฟลเดอร์ 3models/ ไปด้วย)
+    exportBtn.addEventListener('click', () => {
+      let rawPath = exportPathInput.value.trim() || `${MODEL_FOLDER}${currentModelFileName}`;
+      // ตรวจสอบให้แน่ใจว่ามีโฟลเดอร์ 3models/ นำหน้าเสมอ (หากไม่ใช่ URL ภายนอก http/https)
+      if (!/^https?:\/\//i.test(rawPath) && !rawPath.startsWith(MODEL_FOLDER)) {
+        rawPath = `${MODEL_FOLDER}${rawPath.replace(/^\.?\//, '')}`;
+      }
+      const finalModelPath = rawPath;
+
+      const hotspotsHtml = hotspots.map(hs => `
+      <button class="hotspot" slot="hotspot-${hs.id}" data-position="${hs.position}" data-normal="${hs.normal}" data-visibility-attribute="visible">
+        <span class="hotspot-num">${hs.id}</span>
+        <span class="hotspot-label">${escapeHtml(hs.label)}</span>
+      </button>`).join('\n');
+
+      const exportedCode = `<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Viewer - ${escapeHtml(currentModelFileName)}</title>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"><\/script>
+  <style>
+    body { margin: 0; width: 100vw; height: 100vh; background: radial-gradient(circle, #2a2a35 0%, #121212 100%); overflow: hidden; font-family: sans-serif; }
+    model-viewer { width: 100%; height: 100%; }
+    .hotspot {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(20, 20, 28, 0.88);
+      border: 2px solid #4cc9f0;
+      border-radius: 20px;
+      padding: 4px 10px 4px 4px;
+      color: #fff;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+      visibility: var(--hotspot-visibility, visible);
+      opacity: 1;
+      transition: opacity 0.15s ease;
+    }
+    .hotspot[data-visibility="hidden"],
+    .hotspot.occluded {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      visibility: hidden !important;
+    }
+    .hotspot-num {
+      background: #4cc9f0;
+      color: #000;
+      font-weight: bold;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+    }
+    .hotspot-label { font-size: 13px; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <model-viewer id="viewer" src="${escapeHtml(finalModelPath)}" camera-controls shadow-intensity="1">
+${hotspotsHtml}
+  </model-viewer>
+  <script>
+    const viewer = document.getElementById('viewer');
+    function updateOcclusion() {
+      const orbit = viewer.getCameraOrbit();
+      if (!orbit) return;
+      const sinPhi = Math.sin(orbit.phi);
+      const camDir = {
+        x: sinPhi * Math.sin(orbit.theta),
+        y: Math.cos(orbit.phi),
+        z: sinPhi * Math.cos(orbit.theta)
+      };
+      viewer.querySelectorAll('.hotspot').forEach((btn) => {
+        const normParts = (btn.dataset.normal || '0m 0m 1m').split(' ').map(v => parseFloat(v));
+        if (normParts.length === 3 && !normParts.some(isNaN)) {
+          const dot = normParts[0] * camDir.x + normParts[1] * camDir.y + normParts[2] * camDir.z;
+          btn.classList.toggle('occluded', dot < -0.15);
+        }
+      });
+    }
+    viewer.addEventListener('camera-change', updateOcclusion);
+    viewer.addEventListener('load', updateOcclusion);
+  <\/script>
+</body>
+</html>`;
+
+      const blob = new Blob([exportedCode], { type: 'text/html;charset=utf-8' });
+      const downloadUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = `${currentModelFileName.replace(/\.glb$/i, '')}_viewer.html`;
+      a.click();
+      URL.revokeObjectURL(downloadUrl);
+    });
+
+    // เริ่มต้นแสดงผล
+    renderAll();
+  </script>
+</body>
+</html>
