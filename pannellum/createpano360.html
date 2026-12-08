@@ -1,0 +1,2351 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>360° Virtual Tour Studio (Pannellum.js + OpenStreetMap)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Pannellum.js -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css" />
+  <script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
+  <!-- Leaflet.js (OpenStreetMap) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Google Fonts: Prompt -->
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Prompt', sans-serif; }
+    body { overflow: hidden; background-color: #0f172a; color: #f8fafc; }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+    /* Pannellum Custom Hotspot Container (Fixed anchor & visibility) */
+    .pnlm-hotspot-base.custom-hotspot-wrapper {
+      width: 44px !important;
+      height: 44px !important;
+      margin-left: -22px !important;
+      margin-top: -22px !important;
+      cursor: pointer;
+      z-index: 20 !important;
+      overflow: visible !important;
+      background: transparent !important;
+      border: none !important;
+    }
+    .pnlm-hotspot-base.custom-hotspot-wrapper:hover {
+      z-index: 9999 !important;
+    }
+    .custom-hotspot-pin {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      border: 3px solid #ffffff;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-weight: bold;
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s;
+      position: relative;
+    }
+    .custom-hotspot-pin.is-link {
+      background: linear-gradient(135deg, #10b981, #059669);
+    }
+    .custom-hotspot-wrapper:hover .custom-hotspot-pin {
+      transform: scale(1.18);
+    }
+    .custom-hotspot-pin::after {
+      content: '';
+      position: absolute;
+      inset: -6px;
+      border-radius: 50%;
+      border: 2px solid rgba(56, 189, 248, 0.8);
+      animation: pulseRing 2s infinite;
+      pointer-events: none;
+    }
+    .custom-hotspot-pin.is-link::after {
+      border-color: rgba(52, 211, 153, 0.8);
+    }
+    .hotspot-num-badge {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #0f172a;
+      color: #38bdf8;
+      border: 1.5px solid #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.65);
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.9); opacity: 0.9; }
+      100% { transform: scale(1.45); opacity: 0; }
+    }
+
+    /* Hover Bridge & Rich Info Window Card */
+    .hotspot-hover-bridge {
+      position: absolute;
+      bottom: 44px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding-bottom: 12px;
+      display: none;
+      width: 290px;
+      z-index: 10000;
+    }
+    .custom-hotspot-wrapper:hover .hotspot-hover-bridge {
+      display: block;
+      animation: fadeUpTooltip 0.18s ease-out;
+    }
+    @keyframes fadeUpTooltip {
+      from { opacity: 0; transform: translate(-50%, 6px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .hotspot-rich-card {
+      background: rgba(15, 23, 42, 0.97);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.8);
+      color: #f8fafc;
+      text-align: left;
+      white-space: normal;
+    }
+    .hotspot-rich-card::after {
+      content: '';
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 7px 7px 0;
+      border-style: solid;
+      border-color: rgba(15, 23, 42, 0.97) transparent transparent transparent;
+    }
+
+    /* Crosshair in Placement Mode */
+    .placement-cursor #panorama {
+      cursor: crosshair !important;
+    }
+
+    /* Floating Minimap Overlay (Bottom-Left) */
+    #main-minimap-container {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      width: 310px;
+      height: 225px;
+      z-index: 35;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 2px solid rgba(148, 163, 184, 0.45);
+      box-shadow: 0 15px 35px rgba(0, 0, 0, 0.65);
+      background: #0f172a;
+      transition: all 0.25s ease;
+    }
+    #main-minimap-container.minimized {
+      width: 210px;
+      height: 42px;
+    }
+    #main-minimap-container.expanded {
+      width: 440px;
+      height: 330px;
+    }
+    #main-minimap {
+      width: 100%;
+      height: calc(100% - 38px);
+      background: #1e293b;
+    }
+    .leaflet-container {
+      font-family: 'Prompt', sans-serif !important;
+    }
+    .map-custom-dot {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: white;
+      font-weight: 700;
+      font-size: 11px;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.55);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .map-custom-dot.highlighted {
+      transform: scale(1.35);
+      box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.85), 0 4px 12px rgba(0,0,0,0.75);
+      z-index: 9999 !important;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col select-none">
+
+  <!-- Top Navigation Bar -->
+  <header class="h-16 bg-slate-900 border-b border-slate-800 px-5 flex items-center justify-between shrink-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 flex items-center justify-center shadow-lg shadow-blue-500/20">
+        <i data-lucide="compass" class="w-6 h-6 text-white"></i>
+      </div>
+      <div>
+        <h1 class="font-semibold text-base text-white leading-tight">360° Virtual Tour Studio</h1>
+        <p class="text-xs text-slate-400">Pannellum.js + OpenStreetMap • Embedded Thumbnails & Relative Path Export</p>
+      </div>
+    </div>
+
+    <!-- Mode Switcher & Goal Counter -->
+    <div class="flex items-center gap-4">
+      <div class="hidden md:flex items-center gap-2 bg-slate-800/80 border border-slate-700/80 px-3.5 py-1.5 rounded-full">
+        <i data-lucide="map-pin" class="w-4 h-4 text-cyan-400"></i>
+        <span class="text-xs text-slate-300">จุด Hotspot ทั้งหมด:</span>
+        <span id="total-hotspot-count" class="text-sm font-bold text-white">0</span>
+        <span class="text-xs text-slate-400">/ 10+ จุด</span>
+        <span id="goal-badge" class="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+          กำลังเพิ่มจุด
+        </span>
+      </div>
+
+      <!-- Mode Toggle -->
+      <div class="bg-slate-800 p-1 rounded-xl border border-slate-700 flex items-center">
+        <button id="btn-mode-edit" onclick="setAppMode('edit')"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white shadow transition">
+          <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5"></i>
+          โหมดปักหมุด
+        </button>
+        <button id="btn-mode-preview" onclick="setAppMode('preview')"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition">
+          <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+          โหมดทดสอบทัวร์
+        </button>
+      </div>
+
+      <!-- Export HTML Button -->
+      <button onclick="exportToHTML()"
+        class="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-medium text-sm px-4 py-2 rounded-xl shadow-lg shadow-emerald-600/25 transition cursor-pointer">
+        <i data-lucide="download" class="w-4 h-4"></i>
+        <span>ส่งออกไฟล์ HTML</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex overflow-hidden">
+
+    <!-- Left/Center: 360 Panorama Viewer + Bottom-Left Floating Map -->
+    <main id="viewer-wrapper" class="flex-1 relative bg-black placement-cursor">
+      <div id="panorama" class="w-full h-full"></div>
+
+      <!-- Floating Top Helper Banner -->
+      <div id="mode-banner" class="absolute top-4 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+        <div class="bg-slate-900/85 backdrop-blur-md border border-blue-500/40 text-slate-100 px-4 py-2 rounded-full shadow-xl flex items-center gap-2.5 text-xs">
+          <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+          <span><b>โหมดปักหมุด:</b> คลิกตำแหน่งบนภาพ 360° เพื่อปักหมุดและเลือกพิกัดบนแผนที่ฐาน</span>
+        </div>
+      </div>
+
+      <!-- Bottom-Left Floating OpenStreetMap Overlay -->
+      <div id="main-minimap-container">
+        <div class="h-[38px] bg-slate-900/95 border-b border-slate-700/80 px-3 flex items-center justify-between">
+          <div class="flex items-center gap-1.5 text-xs font-medium text-slate-200 truncate">
+            <i data-lucide="map" class="w-3.5 h-3.5 text-cyan-400 shrink-0"></i>
+            <span>แผนที่ฐาน (OSM)</span>
+            <span id="minimap-marker-count" class="text-[10px] bg-slate-800 text-cyan-300 px-1.5 py-0.5 rounded border border-slate-700">0 จุด</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button onclick="fitMinimapBounds()" title="จัดกึ่งกลางหมุดทั้งหมด" class="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition">
+              <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+            </button>
+            <button id="btn-toggle-minimap-size" onclick="cycleMinimapSize()" title="ย่อ/ขยายแผนที่" class="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white transition">
+              <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+        <div id="main-minimap"></div>
+      </div>
+
+      <!-- Current Scene Quick Info (Bottom-Right of Canvas) -->
+      <div class="absolute bottom-5 right-5 z-20 bg-slate-900/85 backdrop-blur-md border border-slate-700/80 rounded-xl px-4 py-2.5 flex items-center gap-3 text-xs shadow-lg">
+        <div>
+          <span class="text-slate-400 block text-[11px]">ฉากปัจจุบัน</span>
+          <span id="current-scene-title" class="font-semibold text-white text-sm">-</span>
+          <span id="current-scene-export-path" class="block text-[10px] text-cyan-400 font-mono mt-0.5">-</span>
+        </div>
+        <div class="h-7 w-px bg-slate-700"></div>
+        <div>
+          <span class="text-slate-400 block text-[11px]">พิกัดมุมมองล่าสุด</span>
+          <span id="last-coords-display" class="font-mono text-cyan-300">Pitch: 0.0° | Yaw: 0.0°</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Sidebar: Scenes & Hotspots Manager -->
+    <aside class="w-96 bg-slate-900 border-l border-slate-800 flex flex-col shrink-0 z-20">
+
+      <!-- Section 1: Panorama Scenes -->
+      <div class="p-4 border-b border-slate-800">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <i data-lucide="images" class="w-4 h-4 text-blue-400"></i>
+            รายการภาพพาโนรามา (<span id="scene-count">0</span>)
+          </h2>
+          <button onclick="openAddSceneModal()"
+            class="text-xs bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 px-2.5 py-1 rounded-lg flex items-center gap-1 transition cursor-pointer">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> เพิ่มฉาก 360°
+          </button>
+        </div>
+        <div class="mb-2.5 flex items-center justify-between text-[11px] bg-slate-800/60 border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-slate-300">
+          <span class="flex items-center gap-1 text-slate-400">
+            <i data-lucide="folder-open" class="w-3.5 h-3.5 text-amber-400"></i> พาธจำล่าสุด:
+          </span>
+          <span id="remembered-folder-badge" class="font-mono text-cyan-300 truncate max-w-[175px]">images/</span>
+        </div>
+        <div id="scene-list" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- Section 2: Hotspots in Current Scene -->
+      <div class="flex-1 flex flex-col overflow-hidden p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+            <i data-lucide="map-pin" class="w-4 h-4 text-cyan-400"></i>
+            จุด Hotspot ในฉากนี้ (<span id="current-scene-hotspot-count">0</span>)
+          </h2>
+          <button onclick="openHotspotModalForCenter()"
+            class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 py-1 rounded-lg flex items-center gap-1 transition cursor-pointer">
+            <i data-lucide="plus-circle" class="w-3.5 h-3.5 text-cyan-400"></i> เพิ่มกลางจอ
+          </button>
+        </div>
+
+        <div id="hotspot-list" class="flex-1 overflow-y-auto space-y-2.5 pr-1"></div>
+      </div>
+
+      <!-- Footer Progress Tip -->
+      <div class="p-3.5 bg-slate-950/60 border-t border-slate-800 text-xs text-slate-400">
+        <div class="flex items-center justify-between mb-1.5">
+          <span>ความคืบหน้าเป้าหมาย (10 จุด)</span>
+          <span id="progress-percent" class="font-semibold text-cyan-400">0%</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+          <div id="progress-bar" class="h-full bg-gradient-to-r from-blue-500 to-cyan-400 transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: Add / Edit Hotspot (Split Layout: Left 75% Form / Right 25% OSM) -->
+  <!-- ===================================================================== -->
+  <div id="hotspot-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-6xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/90 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center">
+            <i data-lucide="map-pin" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 id="hotspot-modal-title" class="font-semibold text-white text-base">เพิ่มจุด Hotspot ใหม่</h3>
+            <p id="hotspot-modal-coords" class="text-xs text-cyan-400 font-mono">Pitch: 0.00, Yaw: 0.00</p>
+          </div>
+        </div>
+        <button onclick="closeHotspotModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Split Body: Left 75% Panorama Hotspot Details | Right 25% OpenStreetMap Picker -->
+      <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- LEFT 75%: Panorama Hotspot Form -->
+        <div class="w-full lg:w-3/4 p-6 overflow-y-auto space-y-4 border-b lg:border-b-0 lg:border-r border-slate-800">
+          <input type="hidden" id="hs-id" />
+          <input type="hidden" id="hs-pitch" />
+          <input type="hidden" id="hs-yaw" />
+          <input type="hidden" id="hs-embedded-data-url" />
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <!-- Title -->
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อจุด (Title) <span class="text-rose-400">*</span></label>
+              <input type="text" id="hs-title" placeholder="เช่น โถงต้อนรับหลัก, จุดชมวิวชั้นดาดฟ้า"
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500" />
+            </div>
+
+            <!-- Target Scene Link -->
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5 flex items-center gap-1.5">
+                <i data-lucide="navigation" class="w-3.5 h-3.5 text-emerald-400"></i>
+                เชื่อมโยงไปยังภาพพาโนรามาอื่น
+              </label>
+              <select id="hs-target-scene"
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500">
+                <option value="">-- ไม่เชื่อมโยง (แสดงเฉพาะข้อมูล) --</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Summary / Description -->
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">สาระสังเขปโดยย่อ / รายละเอียดจุด (Summary)</label>
+            <textarea id="hs-desc" rows="2" placeholder="อธิบายรายละเอียดสำคัญของจุดนี้ ประวัติความเป็นมา หรือข้อมูลแนะนำสำหรับผู้เยี่ยมชม..."
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"></textarea>
+          </div>
+
+          <!-- Thumbnail Image + Embedded Export Option -->
+          <div class="bg-slate-800/40 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-medium text-slate-200">รูปภาพย่อ (Thumbnail Image)</label>
+              <span id="hs-embed-badge" class="hidden text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full">
+                ✓ ฝังรูปภาพลงในไฟล์ส่งออกอัตโนมัติ
+              </span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <span class="block text-[11px] text-slate-400 mb-1">1. ลิงก์รูปภาพ หรืออัปโหลดไฟล์จากเครื่อง (แนะนำ)</span>
+                <div class="flex gap-2">
+                  <input type="text" id="hs-image-url" placeholder="วาง URL รูปภาพย่อ หรืออัปโหลดไฟล์ ->"
+                    oninput="handleHotspotImageUrlInput(this.value)"
+                    class="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500" />
+                  <label class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3 py-2 rounded-xl cursor-pointer flex items-center gap-1.5 shrink-0 transition shadow">
+                    <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                    <span>อัปโหลด</span>
+                    <input type="file" id="hs-image-file" accept="image/*" class="hidden" onchange="handleHotspotImageUpload(event)" />
+                  </label>
+                </div>
+              </div>
+              <div>
+                <span class="block text-[11px] text-cyan-300 mb-1">2. พาธสำรอง (กรณีใช้ลิงก์ภายนอก/โฟลเดอร์)</span>
+                <input type="text" id="hs-export-image-path" placeholder="เช่น images/thumbs/spot-01.jpg"
+                  onchange="rememberFolderFromPath(this.value, 'thumb')"
+                  class="w-full bg-slate-900 border border-cyan-500/40 rounded-xl px-3 py-2 text-xs font-mono text-cyan-200 placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+              </div>
+            </div>
+            <div id="hs-image-preview-box" class="hidden mt-1 relative w-full h-32 rounded-xl overflow-hidden border border-slate-700 bg-slate-950">
+              <img id="hs-image-preview" src="" alt="Preview" class="w-full h-full object-cover" />
+              <button type="button" onclick="clearHotspotImage()"
+                class="absolute top-2 right-2 bg-slate-900/85 hover:bg-rose-600 text-white p-1 rounded-lg text-xs transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Direct Jump Checkbox -->
+          <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-3 flex items-center gap-2.5">
+            <input type="checkbox" id="hs-direct-jump" class="rounded bg-slate-700 border-slate-600 text-emerald-500 focus:ring-0" />
+            <label for="hs-direct-jump" class="text-xs text-slate-300 cursor-pointer">
+              คลิกที่ไอคอนเพื่อข้ามไปยังฉากเป้าหมายทันที (หากไม่เลือก จะแสดงกล่องข้อมูลและรูปภาพย่อก่อนกดปุ่มเดินทาง)
+            </label>
+          </div>
+        </div>
+
+        <!-- RIGHT 25%: OpenStreetMap Sub-Map Coordinate Picker -->
+        <div class="w-full lg:w-1/4 bg-slate-950/60 p-4 flex flex-col justify-between shrink-0">
+          <div class="flex flex-col h-full">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
+                <i data-lucide="map-pinned" class="w-4 h-4"></i>
+                พิกัดบนแผนที่ฐาน (OSM)
+              </span>
+              <button type="button" onclick="resetPickerToSceneCoords()" title="รีเซ็ตไปพิกัดของฉากนี้"
+                class="text-[11px] text-slate-400 hover:text-white underline cursor-pointer">
+                ใช้พิกัดฉาก
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-400 mb-2 leading-relaxed">
+              คลิกเลือกตำแหน่งบนแผนที่ หรือลากหมุดเพื่อระบุพิกัดจุดนี้
+            </p>
+
+            <!-- Sub-Map Container -->
+            <div class="relative flex-1 min-h-[220px] rounded-xl overflow-hidden border border-slate-700 shadow-inner bg-slate-900">
+              <div id="hotspot-picker-map" class="w-full h-full"></div>
+            </div>
+
+            <!-- Lat / Lng Display & Fine-Tuning Inputs -->
+            <div class="grid grid-cols-2 gap-2 mt-3">
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">Latitude (ละติจูด)</label>
+                <input type="number" step="any" id="hs-lat" onchange="syncPickerMarkerFromInputs()"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-cyan-300 focus:outline-none focus:border-cyan-500" />
+              </div>
+              <div>
+                <label class="block text-[10px] text-slate-400 mb-0.5">Longitude (ลองจิจูด)</label>
+                <input type="number" step="any" id="hs-lng" onchange="syncPickerMarkerFromInputs()"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs font-mono text-cyan-300 focus:outline-none focus:border-cyan-500" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-4 bg-slate-900 border-t border-slate-800 flex items-center justify-end gap-2.5 shrink-0">
+        <button onclick="closeHotspotModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800 transition">
+          ยกเลิก
+        </button>
+        <button onclick="saveHotspot()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white shadow-lg shadow-blue-500/25 transition cursor-pointer">
+          บันทึกจุด Hotspot และพิกัดแผนที่
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: Add New 360 Panorama Scene (With Clickable OpenStreetMap) -->
+  <!-- ===================================================================== -->
+  <div id="scene-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center">
+            <i data-lucide="image-plus" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="font-semibold text-white text-base">เพิ่มภาพพาโนรามา 360° ใหม่</h3>
+            <p class="text-[11px] text-slate-400">นำเข้าไฟล์ภาพ 360° พร้อมคลิกเลือกตำแหน่งเริ่มต้นบนแผนที่ฐาน OpenStreetMap</p>
+          </div>
+        </div>
+        <button onclick="closeAddSceneModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- 2-Column Body: Left Scene Info & File | Right OpenStreetMap Location Picker -->
+      <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
+        <!-- Left Column: Scene Details -->
+        <div class="w-full md:w-1/2 p-6 space-y-4 overflow-y-auto border-b md:border-b-0 md:border-r border-slate-800">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">ชื่อสถานที่ / ชื่อฉาก <span class="text-rose-400">*</span></label>
+            <input type="text" id="scene-title" placeholder="เช่น ห้องประชุมใหญ่, สวนหย่อมด้านหน้า"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">เลือกไฟล์ภาพพาโนรามา (Equirectangular 2:1) <span class="text-rose-400">*</span></label>
+            <div class="flex gap-2 mb-2">
+              <input type="text" id="scene-url" placeholder="วาง URL รูปภาพ 360° หรือเลือกไฟล์จากเครื่อง ->"
+                oninput="handleSceneUrlInput(this.value)"
+                class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500" />
+              <label class="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3.5 py-2.5 rounded-xl cursor-pointer flex items-center gap-1.5 shrink-0 transition shadow">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>เลือกไฟล์</span>
+                <input type="file" id="scene-file" accept="image/*" class="hidden" onchange="handleSceneFileUpload(event)" />
+              </label>
+            </div>
+            <p id="scene-file-status" class="text-[11px] text-emerald-400 hidden mb-2"></p>
+
+            <div class="bg-slate-800/60 border border-cyan-500/30 rounded-xl p-3">
+              <label class="block text-[11px] font-medium text-cyan-300 mb-1 flex items-center gap-1.5">
+                <i data-lucide="folder-git-2" class="w-3.5 h-3.5"></i>
+                พาธสำหรับส่งออก HTML (Relative Path - ไม่ใช้ Base64)
+              </label>
+              <input type="text" id="scene-export-path" placeholder="เช่น images/lobby.jpg"
+                onchange="rememberFolderFromPath(this.value, 'scene')"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400" />
+            </div>
+          </div>
+
+          <!-- Selected Coordinates Readout -->
+          <div class="bg-slate-800/40 border border-slate-700/70 rounded-xl p-3">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[11px] font-medium text-slate-300 flex items-center gap-1.5">
+                <i data-lucide="navigation-2" class="w-3.5 h-3.5 text-cyan-400"></i>
+                พิกัดตำแหน่งเริ่มต้นที่เลือกจากแผนที่
+              </span>
+              <span class="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">คลิกบนแผนที่เพื่อเปลี่ยน</span>
+            </div>
+            <div id="scene-picked-coords-display" class="text-xs font-mono text-cyan-300 mt-1">
+              Lat: 13.756300, Lng: 100.501800
+            </div>
+            <input type="hidden" id="scene-lat" value="13.7563" />
+            <input type="hidden" id="scene-lng" value="100.5018" />
+          </div>
+        </div>
+
+        <!-- Right Column: Interactive OpenStreetMap Picker -->
+        <div class="w-full md:w-1/2 bg-slate-950/60 p-5 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
+              <i data-lucide="map-pin" class="w-4 h-4"></i>
+              คลิกเลือกตำแหน่งเริ่มต้นของภาพพาโนรามาบนแผนที่
+            </span>
+            <button type="button" onclick="centerScenePickerToCurrentMap()"
+              class="text-[11px] text-slate-400 hover:text-white underline cursor-pointer">
+              ใช้ตำแหน่งแผนที่หลัก
+            </button>
+          </div>
+
+          <div class="relative flex-1 min-h-[260px] rounded-xl overflow-hidden border border-slate-700 shadow-inner bg-slate-900">
+            <div id="scene-picker-map" class="w-full h-full"></div>
+          </div>
+
+          <p class="text-[11px] text-slate-400 mt-2 flex items-center gap-1.5">
+            <i data-lucide="info" class="w-3.5 h-3.5 text-blue-400 shrink-0"></i>
+            <span>คลิกจุดใดก็ได้บนแผนที่ฐาน OpenStreetMap หรือลากหมุดสีน้ำเงินเพื่อกำหนดจุดตั้งต้นของฉากนี้</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-800/50 border-t border-slate-800 flex items-center justify-end gap-2.5 shrink-0">
+        <button onclick="closeAddSceneModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-slate-800 transition">
+          ยกเลิก
+        </button>
+        <button onclick="addNewScene()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white shadow-lg transition cursor-pointer">
+          เพิ่มฉากเข้าสู่ทัวร์
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: Hotspot Info Viewer (Preview Mode Click) -->
+  <!-- ===================================================================== -->
+  <div id="info-viewer-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+      <div id="info-viewer-img-wrap" class="w-full h-52 bg-slate-950 relative hidden">
+        <img id="info-viewer-img" src="" alt="" class="w-full h-full object-cover" />
+        <div class="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent"></div>
+      </div>
+      <div class="p-6">
+        <div class="flex items-start justify-between gap-3 mb-2">
+          <h3 id="info-viewer-title" class="text-lg font-bold text-white leading-snug">ชื่อจุด</h3>
+          <button onclick="closeInfoViewerModal()" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 shrink-0">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+        <p id="info-viewer-coords" class="text-[11px] font-mono text-cyan-400 mb-2"></p>
+        <p id="info-viewer-desc" class="text-sm text-slate-300 leading-relaxed whitespace-pre-line mb-5">รายละเอียด...</p>
+
+        <div class="flex items-center justify-end gap-2.5">
+          <button onclick="closeInfoViewerModal()" class="px-4 py-2 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 transition">
+            ปิดหน้าต่าง
+          </button>
+          <button id="info-viewer-jump-btn" onclick="executeJumpScene()"
+            class="hidden items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/25 transition cursor-pointer">
+            <i data-lucide="navigation" class="w-3.5 h-3.5"></i>
+            <span id="info-viewer-jump-label">ไปยังฉากถัดไป</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: Export Folder Structure & Relative Path Checklist -->
+  <!-- ===================================================================== -->
+  <div id="export-summary-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-emerald-950/30">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+            <i data-lucide="folder-check" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-semibold text-white text-base">ส่งออกไฟล์ virtual-tour-360.html สำเร็จ!</h3>
+            <p class="text-xs text-emerald-300">ฝังรูปภาพย่อใน Info Window และซิงก์พิกัดแผนที่ฐานเรียบร้อยแล้ว</p>
+          </div>
+        </div>
+        <button onclick="closeExportSummaryModal()" class="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <p class="text-xs text-slate-300 leading-relaxed">
+          รูปภาพย่อ (Thumbnails) ที่อัปโหลดจากเครื่องถูกฝังรวมเข้าไปในไฟล์ <code class="text-emerald-300 bg-slate-800 px-1.5 py-0.5 rounded">virtual-tour-360.html</code> เรียบร้อยแล้ว ส่วนภาพพาโนรามา 360° กรุณาจัดวางตามโครงสร้างโฟลเดอร์ด้านล่าง:
+        </p>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 max-h-64 overflow-y-auto">
+          <pre id="export-folder-tree" class="text-xs font-mono text-cyan-300 leading-relaxed whitespace-pre-wrap"></pre>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-800/50 border-t border-slate-800 flex justify-end">
+        <button onclick="closeExportSummaryModal()" class="px-5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition cursor-pointer">
+          เข้าใจแล้ว
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. STATE & PATH MEMORY MANAGEMENT
+    // =========================================================================
+    let appMode = 'edit'; // 'edit' | 'preview'
+    let viewer = null;
+    let currentSceneId = 'scene_1';
+    let pendingJumpSceneId = null;
+    let pendingNewScenePreviewUrl = '';
+
+    // Leaflet Map instances & Marker Registry
+    let mainMinimap = null;
+    let minimapMarkersLayer = null;
+    let minimapHotspotMarkerRefs = {};
+    let minimapSizeState = 'normal'; // 'normal' | 'expanded' | 'minimized'
+    let pickerMap = null;
+    let pickerMarker = null;
+    let scenePickerMap = null;
+    let scenePickerMarker = null;
+
+    // Remembered Folder Path State
+    const DEFAULT_FOLDER = 'images/';
+    let lastUsedSceneFolder = localStorage.getItem('vt_last_scene_folder') || DEFAULT_FOLDER;
+    let lastUsedThumbFolder = localStorage.getItem('vt_last_thumb_folder') || DEFAULT_FOLDER;
+
+    function normalizeFolderPath(folder) {
+      if (!folder) return DEFAULT_FOLDER;
+      let cleaned = folder.trim().replace(/\\/g, '/');
+      if (!cleaned) return DEFAULT_FOLDER;
+      if (!cleaned.endsWith('/')) cleaned += '/';
+      return cleaned;
+    }
+
+    function extractFilename(pathOrName) {
+      if (!pathOrName) return '';
+      if (pathOrName.startsWith('data:')) return 'embedded-thumb.jpg';
+      const clean = pathOrName.split('?')[0].split('#')[0].replace(/\\/g, '/');
+      return clean.substring(clean.lastIndexOf('/') + 1);
+    }
+
+    function extractFolder(pathStr) {
+      if (!pathStr || pathStr.startsWith('data:')) return '';
+      const clean = pathStr.replace(/\\/g, '/');
+      const idx = clean.lastIndexOf('/');
+      if (idx === -1) return '';
+      return clean.substring(0, idx + 1);
+    }
+
+    function rememberFolderFromPath(fullPath, type = 'scene') {
+      const folder = extractFolder(fullPath);
+      if (folder) {
+        if (type === 'thumb') {
+          lastUsedThumbFolder = normalizeFolderPath(folder);
+          localStorage.setItem('vt_last_thumb_folder', lastUsedThumbFolder);
+        } else {
+          lastUsedSceneFolder = normalizeFolderPath(folder);
+          localStorage.setItem('vt_last_scene_folder', lastUsedSceneFolder);
+        }
+        updateRememberedFolderBadge();
+      }
+    }
+
+    function buildRememberedRelativePath(fileOrPath, type = 'scene') {
+      const baseFolder = type === 'thumb'
+        ? normalizeFolderPath(lastUsedThumbFolder)
+        : normalizeFolderPath(lastUsedSceneFolder);
+
+      if (fileOrPath && typeof fileOrPath === 'object') {
+        if (fileOrPath.webkitRelativePath) {
+          const rel = fileOrPath.webkitRelativePath.replace(/\\/g, '/');
+          rememberFolderFromPath(rel, type);
+          return rel;
+        }
+        return baseFolder + fileOrPath.name;
+      }
+
+      const str = String(fileOrPath || '').trim();
+      if (!str) return '';
+      if (/^https?:\/\//i.test(str)) {
+        const fname = extractFilename(str) || 'panorama.jpg';
+        return baseFolder + fname;
+      }
+      const existingFolder = extractFolder(str);
+      if (existingFolder) {
+        rememberFolderFromPath(str, type);
+        return str.replace(/\\/g, '/');
+      }
+      return baseFolder + extractFilename(str);
+    }
+
+    function ensureValidExportPath(rawPath, fallbackFilename, type = 'scene') {
+      const trimmed = (rawPath || '').trim().replace(/\\/g, '/');
+      const baseFolder = type === 'thumb'
+        ? normalizeFolderPath(lastUsedThumbFolder)
+        : normalizeFolderPath(lastUsedSceneFolder);
+
+      if (!trimmed) {
+        return baseFolder + fallbackFilename;
+      }
+      if (!trimmed.includes('/')) {
+        return baseFolder + trimmed;
+      }
+      if (trimmed.endsWith('/')) {
+        return trimmed + fallbackFilename;
+      }
+      return trimmed;
+    }
+
+    function updateRememberedFolderBadge() {
+      const badge = document.getElementById('remembered-folder-badge');
+      if (badge) {
+        badge.textContent = lastUsedSceneFolder;
+        badge.title = `โฟลเดอร์ฉาก: ${lastUsedSceneFolder} | โฟลเดอร์รูปย่อ: ${lastUsedThumbFolder}`;
+      }
+    }
+
+    // Compress and convert uploaded thumbnail File into a portable Data URI (Base64)
+    function compressImageToDataURL(file, maxWidth = 800, quality = 0.85) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          const img = new Image();
+          img.onload = function() {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            if (width > maxWidth) {
+              height = Math.round((height * maxWidth) / width);
+              width = maxWidth;
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.onerror = () => resolve(e.target.result);
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Initial Sample Data with OpenStreetMap Coordinates (Bangkok Demo Area)
+    let tourData = {
+      scene_1: {
+        id: 'scene_1',
+        title: '1. โถงพิพิธภัณฑ์ศิลปะ (Alma Gallery)',
+        panorama: 'images/p1.jpg',
+        exportPath: 'images/alma.jpg',
+        lat: 6.87563,
+        lng: 101.24018,
+        hotspots: [
+          {
+            id: 'hs_demo_1',
+            pitch: -2.1,
+            yaw: 132.5,
+            title: 'ทางเดินเชื่อมไปลานกิจกรรมกลางแจ้ง',
+            description: 'จุดเชื่อมต่อหลักจากโถงจัดแสดงภายในอาคารออกไปสู่บริเวณลานกว้างด้านนอก สามารถคลิกเพื่อเดินสำรวจต่อได้ทันที',
+            image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=500&q=80',
+            exportImagePath: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=500&q=80',
+            targetSceneId: 'scene_2',
+            directJump: false,
+            lat: 6.87515,
+            lng: 101.245021
+          },
+          {
+            id: 'hs_demo_2',
+            pitch: 4.5,
+            yaw: -42.0,
+            title: 'ประติมากรรมร่วมสมัยกลางโถง',
+            description: 'ผลงานออกแบบโครงสร้างร่วมสมัยที่จัดแสดงอยู่บริเวณโถงกลาง เปิดให้เข้าชมทุกวันเวลา 09:00 - 18:00 น.',
+            image: 'https://images.unsplash.com/photo-1554907984-15263bfd63bd?auto=format&fit=crop&w=500&q=80',
+            exportImagePath: 'https://images.unsplash.com/photo-1554907984-15263bfd63bd?auto=format&fit=crop&w=500&q=80',
+            targetSceneId: '',
+            directJump: false,
+            lat: 6.87532,
+            lng: 101.246016
+          }
+        ]
+      },
+      scene_2: {
+        id: 'scene_2',
+        title: '2. ลานชมวิวริมแม่น้ำ (Cerro Toco)',
+        panorama: 'https://pannellum.org/images/cerro-toco-0.jpg',
+        exportPath: 'images/cerro-toco-0.jpg',
+        lat: 6.87572,
+        lng: 101.255030,
+        hotspots: [
+          {
+            id: 'hs_demo_3',
+            pitch: -4.0,
+            yaw: -115.0,
+            title: 'กลับเข้าสู่โถงพิพิธภัณฑ์ศิลปะ',
+            description: 'คลิกเพื่อกลับเข้าไปยังห้องจัดแสดงหลักภายในอาคาร',
+            image: 'https://images.unsplash.com/photo-1518998053901-5348d3961a04?auto=format&fit=crop&w=500&q=80',
+            exportImagePath: 'https://images.unsplash.com/photo-1518998053901-5348d3961a04?auto=format&fit=crop&w=500&q=80',
+            targetSceneId: 'scene_1',
+            directJump: false,
+            lat: 6.87569,
+            lng: 101.255066
+          }
+        ]
+      }
+    };
+
+    // =========================================================================
+    // 2. INITIALIZE PANNELLUM VIEWER & LEAFLET OPENSTREETMAP
+    // =========================================================================
+    function initViewer(sceneIdToLoad = currentSceneId) {
+      currentSceneId = sceneIdToLoad;
+
+      const pannellumScenes = {};
+      Object.values(tourData).forEach(scene => {
+        pannellumScenes[scene.id] = {
+          title: scene.title,
+          type: 'equirectangular',
+          panorama: scene.panorama,
+          autoLoad: true,
+          hotSpots: scene.hotspots.map((hs, idx) => ({
+            id: hs.id,
+            pitch: hs.pitch,
+            yaw: hs.yaw,
+            cssClass: 'custom-hotspot-wrapper',
+            createTooltipFunc: renderCustomHotspotDOM,
+            createTooltipArgs: { ...hs, _index: idx + 1 }
+          }))
+        };
+      });
+
+      if (viewer) {
+        try { viewer.destroy(); } catch (e) {}
+      }
+
+      document.getElementById('panorama').innerHTML = '';
+
+      viewer = pannellum.viewer('panorama', {
+        default: {
+          firstScene: currentSceneId,
+          sceneFadeDuration: 600,
+          autoLoad: true,
+          showControls: true
+        },
+        scenes: pannellumScenes
+      });
+
+      viewer.on('mousedown', function(event) {
+        if (appMode !== 'edit') return;
+        const coords = viewer.mouseEventToCoords(event);
+        if (!coords) return;
+
+        const startX = event.clientX;
+        const startY = event.clientY;
+
+        const onMouseUp = function(upEvent) {
+          document.removeEventListener('mouseup', onMouseUp);
+          const dist = Math.hypot(upEvent.clientX - startX, upEvent.clientY - startY);
+          if (dist < 5 && !upEvent.target.closest('.custom-hotspot-wrapper')) {
+            const pitch = parseFloat(coords[0].toFixed(2));
+            const yaw = parseFloat(coords[1].toFixed(2));
+            document.getElementById('last-coords-display').textContent = `Pitch: ${pitch}° | Yaw: ${yaw}°`;
+            openHotspotModalForNew(pitch, yaw);
+          }
+        };
+        document.addEventListener('mouseup', onMouseUp);
+      });
+
+      viewer.on('scenechange', function(newSceneId) {
+        currentSceneId = newSceneId;
+        refreshSidebarUI();
+        refreshMainMinimap();
+      });
+
+      refreshSidebarUI();
+      refreshMainMinimap();
+    }
+
+    // Highlight matching OpenStreetMap marker when hovering Panorama Hotspot
+    function highlightMapMarker(hsId, isHighlighted) {
+      const marker = minimapHotspotMarkerRefs[hsId];
+      if (!marker) return;
+      const el = marker.getElement();
+      if (!el) return;
+      const dot = el.querySelector('.map-custom-dot');
+      if (dot) {
+        if (isHighlighted) {
+          dot.classList.add('highlighted');
+          marker.openTooltip();
+        } else {
+          dot.classList.remove('highlighted');
+          marker.closeTooltip();
+        }
+      }
+    }
+
+    // Initialize Bottom-Left Floating OpenStreetMap
+    function initMainMinimap() {
+      const startScene = tourData[currentSceneId] || Object.values(tourData)[0];
+      const lat = startScene?.lat || 13.7563;
+      const lng = startScene?.lng || 100.5018;
+
+      mainMinimap = L.map('main-minimap', {
+        center: [lat, lng],
+        zoom: 17,
+        zoomControl: true,
+        attributionControl: false
+      });
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19
+      }).addTo(mainMinimap);
+
+      minimapMarkersLayer = L.layerGroup().addTo(mainMinimap);
+
+      setTimeout(() => {
+        if (mainMinimap) mainMinimap.invalidateSize();
+        refreshMainMinimap();
+      }, 250);
+    }
+
+    function refreshMainMinimap() {
+      if (!mainMinimap || !minimapMarkersLayer) return;
+      minimapMarkersLayer.clearLayers();
+      minimapHotspotMarkerRefs = {};
+
+      let totalPins = 0;
+
+      Object.values(tourData).forEach(scene => {
+        const isCurrentScene = scene.id === currentSceneId;
+
+        if (typeof scene.lat === 'number' && typeof scene.lng === 'number' && !isNaN(scene.lat) && !isNaN(scene.lng)) {
+          const sceneIcon = L.divIcon({
+            className: '',
+            html: `<div class="map-custom-dot" style="width:24px;height:24px;background:${isCurrentScene ? '#2563eb' : '#475569'};">360</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
+          });
+          const sMarker = L.marker([scene.lat, scene.lng], { icon: sceneIcon })
+            .bindTooltip(`ฉาก: ${scene.title}`, { direction: 'top' });
+          sMarker.on('click', () => {
+            if (scene.id !== currentSceneId) initViewer(scene.id);
+          });
+          sMarker.addTo(minimapMarkersLayer);
+        }
+
+        scene.hotspots.forEach((hs, idx) => {
+          const lat = typeof hs.lat === 'number' && !isNaN(hs.lat) ? hs.lat : scene.lat;
+          const lng = typeof hs.lng === 'number' && !isNaN(hs.lng) ? hs.lng : scene.lng;
+          if (typeof lat !== 'number' || typeof lng !== 'number' || isNaN(lat) || isNaN(lng)) return;
+
+          totalPins++;
+          const bg = isCurrentScene ? (hs.targetSceneId ? '#10b981' : '#06b6d4') : '#64748b';
+          const pinIcon = L.divIcon({
+            className: '',
+            html: `<div class="map-custom-dot" style="width:22px;height:22px;background:${bg};">${idx + 1}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+          });
+
+          const marker = L.marker([lat, lng], { icon: pinIcon })
+            .bindTooltip(`<b>#${idx + 1} ${hs.title}</b><br><span style="font-size:10px;">${scene.title}</span>`, { direction: 'top' });
+
+          marker.on('click', () => {
+            if (scene.id !== currentSceneId) {
+              initViewer(scene.id);
+              setTimeout(() => {
+                if (viewer) viewer.lookAt(hs.pitch, hs.yaw, 100, 800);
+              }, 500);
+            } else if (viewer) {
+              viewer.lookAt(hs.pitch, hs.yaw, 100, 800);
+            }
+          });
+
+          marker.addTo(minimapMarkersLayer);
+          minimapHotspotMarkerRefs[hs.id] = marker;
+        });
+      });
+
+      const badge = document.getElementById('minimap-marker-count');
+      if (badge) badge.textContent = `${totalPins} จุด`;
+
+      const curScene = tourData[currentSceneId];
+      if (curScene && typeof curScene.lat === 'number' && typeof curScene.lng === 'number') {
+        mainMinimap.panTo([curScene.lat, curScene.lng]);
+      }
+    }
+
+    function fitMinimapBounds() {
+      if (!mainMinimap) return;
+      const pts = [];
+      Object.values(tourData).forEach(s => {
+        if (!isNaN(s.lat) && !isNaN(s.lng)) pts.push([s.lat, s.lng]);
+        s.hotspots.forEach(h => {
+          if (!isNaN(h.lat) && !isNaN(h.lng)) pts.push([h.lat, h.lng]);
+        });
+      });
+      if (pts.length > 0) {
+        mainMinimap.fitBounds(pts, { padding: [30, 30], maxZoom: 18 });
+      }
+    }
+
+    function cycleMinimapSize() {
+      const container = document.getElementById('main-minimap-container');
+      const btn = document.getElementById('btn-toggle-minimap-size');
+      if (minimapSizeState === 'normal') {
+        minimapSizeState = 'expanded';
+        container.classList.remove('minimized');
+        container.classList.add('expanded');
+        btn.innerHTML = '<i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>';
+      } else if (minimapSizeState === 'expanded') {
+        minimapSizeState = 'minimized';
+        container.classList.remove('expanded');
+        container.classList.add('minimized');
+        btn.innerHTML = '<i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>';
+      } else {
+        minimapSizeState = 'normal';
+        container.classList.remove('minimized', 'expanded');
+        btn.innerHTML = '<i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>';
+      }
+      lucide.createIcons();
+      setTimeout(() => {
+        if (mainMinimap) mainMinimap.invalidateSize();
+      }, 260);
+    }
+
+    // =========================================================================
+    // 3. CUSTOM HOTSPOT RENDERING (WITH NUMBER BADGE & RICH HOVER INFO WINDOW)
+    // =========================================================================
+    function renderCustomHotspotDOM(hotSpotDiv, hs) {
+      hotSpotDiv.classList.add('custom-hotspot-wrapper');
+
+      const isLink = Boolean(hs.targetSceneId && tourData[hs.targetSceneId]);
+      const targetSceneName = isLink ? tourData[hs.targetSceneId].title : '';
+      const displayThumb = hs.image || '';
+      const badgeNum = hs._index || '';
+
+      const pin = document.createElement('div');
+      pin.className = `custom-hotspot-pin ${isLink ? 'is-link' : ''}`;
+      pin.innerHTML = (isLink
+        ? `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>`
+        : `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`)
+        + (badgeNum ? `<span class="hotspot-num-badge">${badgeNum}</span>` : '');
+
+      const bridge = document.createElement('div');
+      bridge.className = 'hotspot-hover-bridge';
+
+      const card = document.createElement('div');
+      card.className = 'hotspot-rich-card';
+
+      const imgHtml = displayThumb
+        ? `<div class="w-full h-32 bg-slate-950 overflow-hidden border-b border-slate-700/80">
+             <img src="${escapeHTML(displayThumb)}" alt="${escapeHTML(hs.title)}"
+                  class="w-full h-full object-cover"
+                  onerror="this.parentElement.style.display='none'" />
+           </div>`
+        : '';
+
+      const descHtml = hs.description
+        ? `<p class="text-[11px] text-slate-300 leading-relaxed line-clamp-3 mt-1">${escapeHTML(hs.description)}</p>`
+        : '';
+
+      const linkFooterHtml = isLink
+        ? `<div class="mt-2.5 pt-2 border-t border-slate-700/80 flex items-center justify-between text-[11px] font-medium text-emerald-400">
+             <span class="truncate">ไปยัง: ${escapeHTML(targetSceneName)}</span>
+             <span class="shrink-0 ml-1">คลิก →</span>
+           </div>`
+        : `<div class="mt-2 pt-1.5 border-t border-slate-800 text-[10px] text-cyan-400">
+             คลิกเพื่อดูรายละเอียดเต็ม
+           </div>`;
+
+      card.innerHTML = `
+        ${imgHtml}
+        <div class="p-3">
+          <div class="font-semibold text-xs text-white leading-snug">
+            ${badgeNum ? `<span class="text-cyan-400 mr-1">#${badgeNum}</span>` : ''}${escapeHTML(hs.title)}
+          </div>
+          ${descHtml}
+          ${linkFooterHtml}
+        </div>
+      `;
+
+      bridge.appendChild(card);
+      hotSpotDiv.appendChild(pin);
+      hotSpotDiv.appendChild(bridge);
+
+      hotSpotDiv.addEventListener('mouseenter', () => highlightMapMarker(hs.id, true));
+      hotSpotDiv.addEventListener('mouseleave', () => highlightMapMarker(hs.id, false));
+
+      hotSpotDiv.addEventListener('click', function(e) {
+        e.stopPropagation();
+        if (appMode === 'edit') {
+          openHotspotModalForEdit(hs.id);
+        } else {
+          if (isLink && hs.directJump) {
+            initViewer(hs.targetSceneId);
+          } else {
+            openInfoViewerModal(hs);
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 4. MODE SWITCHING & SIDEBAR UI
+    // =========================================================================
+    function setAppMode(mode) {
+      appMode = mode;
+      const btnEdit = document.getElementById('btn-mode-edit');
+      const btnPreview = document.getElementById('btn-mode-preview');
+      const wrapper = document.getElementById('viewer-wrapper');
+      const banner = document.getElementById('mode-banner');
+
+      if (mode === 'edit') {
+        btnEdit.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white shadow transition';
+        btnPreview.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition';
+        wrapper.classList.add('placement-cursor');
+        banner.innerHTML = `
+          <div class="bg-slate-900/85 backdrop-blur-md border border-blue-500/40 text-slate-100 px-4 py-2 rounded-full shadow-xl flex items-center gap-2.5 text-xs">
+            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+            <span><b>โหมดปักหมุด:</b> คลิกตำแหน่งบนภาพ 360° เพื่อปักหมุดและเลือกพิกัดบนแผนที่ฐาน</span>
+          </div>`;
+      } else {
+        btnPreview.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white shadow transition';
+        btnEdit.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition';
+        wrapper.classList.remove('placement-cursor');
+        banner.innerHTML = `
+          <div class="bg-slate-900/85 backdrop-blur-md border border-emerald-500/40 text-emerald-200 px-4 py-2 rounded-full shadow-xl flex items-center gap-2.5 text-xs">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+            <span><b>โหมดทดสอบทัวร์:</b> วางเมาส์บนไอคอนเพื่อดูรายละเอียดและรูปย่อ หรือคลิกหมุดบนแผนที่ฐาน</span>
+          </div>`;
+      }
+    }
+
+    function refreshSidebarUI() {
+      const scenes = Object.values(tourData);
+      const currentScene = tourData[currentSceneId];
+
+      document.getElementById('scene-count').textContent = scenes.length;
+      document.getElementById('current-scene-title').textContent = currentScene ? currentScene.title : '-';
+      document.getElementById('current-scene-export-path').textContent = currentScene ? `Export: ${currentScene.exportPath}` : '-';
+      document.getElementById('current-scene-hotspot-count').textContent = currentScene ? currentScene.hotspots.length : 0;
+
+      // Render Scene List
+      const sceneListEl = document.getElementById('scene-list');
+      sceneListEl.innerHTML = '';
+      scenes.forEach(scene => {
+        const isActive = scene.id === currentSceneId;
+        const item = document.createElement('div');
+        item.className = `p-2.5 rounded-xl border transition ${
+          isActive
+            ? 'bg-blue-600/20 border-blue-500/50 text-white'
+            : 'bg-slate-800/50 border-slate-700/60 text-slate-300 hover:bg-slate-800'
+        }`;
+        item.innerHTML = `
+          <div class="flex items-center justify-between gap-2 cursor-pointer" onclick="initViewer('${scene.id}')">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img src="${scene.panorama}" class="w-10 h-7 rounded object-cover bg-slate-950 shrink-0 border border-slate-700" />
+              <div class="truncate">
+                <div class="text-xs font-medium truncate">${escapeHTML(scene.title)}</div>
+                <div class="text-[10px] text-slate-400">${scene.hotspots.length} จุด • OSM: ${Number(scene.lat || 0).toFixed(4)}, ${Number(scene.lng || 0).toFixed(4)}</div>
+              </div>
+            </div>
+            ${scenes.length > 1 ? `
+              <button onclick="event.stopPropagation(); deleteScene('${scene.id}')" title="ลบฉากนี้"
+                class="text-slate-500 hover:text-rose-400 p-1 rounded transition">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            ` : ''}
+          </div>
+          <div class="mt-2 pt-1.5 border-t border-slate-700/50 flex items-center gap-1.5" onclick="event.stopPropagation()">
+            <span class="text-[10px] text-slate-400 shrink-0">พาธ:</span>
+            <input type="text" value="${escapeHTML(scene.exportPath || '')}"
+              onchange="updateSceneExportPath('${scene.id}', this.value)"
+              class="w-full bg-slate-900/80 border border-slate-700/80 rounded px-2 py-0.5 text-[10px] font-mono text-cyan-300 focus:outline-none focus:border-cyan-400" />
+          </div>
+        `;
+        sceneListEl.appendChild(item);
+      });
+
+      // Render Hotspots in Current Scene
+      const hotspotListEl = document.getElementById('hotspot-list');
+      hotspotListEl.innerHTML = '';
+
+      if (!currentScene || currentScene.hotspots.length === 0) {
+        hotspotListEl.innerHTML = `
+          <div class="text-center py-8 px-4 border border-dashed border-slate-700/80 rounded-xl text-slate-400">
+            <i data-lucide="mouse-pointer-click" class="w-7 h-7 mx-auto mb-2 text-slate-500"></i>
+            <p class="text-xs font-medium text-slate-300">ยังไม่มีจุด Hotspot ในฉากนี้</p>
+            <p class="text-[11px] mt-1">คลิกจุดที่ต้องการบนภาพ 360° ด้านซ้ายเพื่อปักหมุด</p>
+          </div>
+        `;
+      } else {
+        currentScene.hotspots.forEach((hs, index) => {
+          const targetScene = hs.targetSceneId ? tourData[hs.targetSceneId] : null;
+          const isEmbedded = hs.image && hs.image.startsWith('data:');
+          const thumbStatusLabel = isEmbedded
+            ? 'รูปย่อ: ฝังในไฟล์ HTML พร้อมส่งออก'
+            : (hs.image ? `รูปย่อ: ${escapeHTML(hs.exportImagePath || hs.image)}` : '');
+
+          const card = document.createElement('div');
+          card.className = 'p-3 rounded-xl bg-slate-800/70 border border-slate-700/80 hover:border-slate-600 transition group';
+          card.onmouseenter = () => highlightMapMarker(hs.id, true);
+          card.onmouseleave = () => highlightMapMarker(hs.id, false);
+          card.innerHTML = `
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start gap-2.5 min-w-0 cursor-pointer flex-1" onclick="focusHotspot('${hs.id}')">
+                <span class="w-5 h-5 rounded-full ${targetScene ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' : 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40'} border text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  ${index + 1}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold text-white truncate">${escapeHTML(hs.title)}</div>
+                  <p class="text-[11px] text-slate-400 line-clamp-2 mt-0.5">${escapeHTML(hs.description || 'ไม่มีสาระสังเขป')}</p>
+                  ${thumbStatusLabel ? `<div class="text-[10px] font-mono ${isEmbedded ? 'text-emerald-400' : 'text-cyan-300/80'} truncate mt-1">${thumbStatusLabel}</div>` : ''}
+                  <div class="text-[10px] font-mono text-slate-400 mt-0.5">OSM: ${Number(hs.lat || 0).toFixed(4)}, ${Number(hs.lng || 0).toFixed(4)}</div>
+                  ${targetScene ? `
+                    <div class="mt-1.5 inline-flex items-center gap-1 text-[10px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-md">
+                      <i data-lucide="navigation" class="w-2.5 h-2.5"></i>
+                      ไปที่: ${escapeHTML(targetScene.title)}
+                    </div>
+                  ` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button onclick="openHotspotModalForEdit('${hs.id}')" title="แก้ไข"
+                  class="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-700 transition">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button onclick="deleteHotspot('${hs.id}')" title="ลบ"
+                  class="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-slate-700 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+          hotspotListEl.appendChild(card);
+        });
+      }
+
+      // Update Global Counter (10+ Goal)
+      const totalCount = scenes.reduce((sum, s) => sum + s.hotspots.length, 0);
+      document.getElementById('total-hotspot-count').textContent = totalCount;
+
+      const percent = Math.min(100, Math.round((totalCount / 10) * 100));
+      document.getElementById('progress-percent').textContent = `${percent}%`;
+      document.getElementById('progress-bar').style.width = `${percent}%`;
+
+      const goalBadge = document.getElementById('goal-badge');
+      if (totalCount >= 10) {
+        goalBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-medium';
+        goalBadge.textContent = 'ครบ 10+ จุดแล้ว พร้อมส่งออก!';
+      } else {
+        goalBadge.className = 'ml-1 text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30';
+        goalBadge.textContent = `เหลืออีก ${10 - totalCount} จุด`;
+      }
+
+      lucide.createIcons();
+    }
+
+    function updateSceneExportPath(sceneId, newPath) {
+      if (!tourData[sceneId]) return;
+      const fallback = `${sceneId}.jpg`;
+      const finalPath = ensureValidExportPath(newPath, fallback, 'scene');
+      tourData[sceneId].exportPath = finalPath;
+      rememberFolderFromPath(finalPath, 'scene');
+      refreshSidebarUI();
+    }
+
+    function focusHotspot(hsId) {
+      const hs = tourData[currentSceneId]?.hotspots.find(h => h.id === hsId);
+      if (hs && viewer) {
+        viewer.lookAt(hs.pitch, hs.yaw, 100, 800);
+        highlightMapMarker(hs.id, true);
+        setTimeout(() => highlightMapMarker(hs.id, false), 2000);
+      }
+    }
+
+    // =========================================================================
+    // 5. HOTSPOT MODAL + SUB-MAP PICKER (SPLIT 75% / 25%)
+    // =========================================================================
+    function populateTargetSceneDropdown(selectedId = '') {
+      const select = document.getElementById('hs-target-scene');
+      select.innerHTML = '<option value="">-- ไม่เชื่อมโยง (แสดงเฉพาะข้อมูล) --</option>';
+      Object.values(tourData).forEach(scene => {
+        if (scene.id !== currentSceneId) {
+          const opt = document.createElement('option');
+          opt.value = scene.id;
+          opt.textContent = scene.title;
+          if (scene.id === selectedId) opt.selected = true;
+          select.appendChild(opt);
+        }
+      });
+    }
+
+    function initOrUpdatePickerMap(lat, lng) {
+      const validLat = !isNaN(lat) ? lat : (tourData[currentSceneId]?.lat || 13.7563);
+      const validLng = !isNaN(lng) ? lng : (tourData[currentSceneId]?.lng || 100.5018);
+
+      document.getElementById('hs-lat').value = validLat.toFixed(6);
+      document.getElementById('hs-lng').value = validLng.toFixed(6);
+
+      if (!pickerMap) {
+        pickerMap = L.map('hotspot-picker-map', {
+          center: [validLat, validLng],
+          zoom: 17,
+          attributionControl: false
+        });
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19
+        }).addTo(pickerMap);
+
+        pickerMarker = L.marker([validLat, validLng], { draggable: true }).addTo(pickerMap);
+
+        pickerMap.on('click', function(e) {
+          const { lat: cLat, lng: cLng } = e.latlng;
+          pickerMarker.setLatLng([cLat, cLng]);
+          document.getElementById('hs-lat').value = cLat.toFixed(6);
+          document.getElementById('hs-lng').value = cLng.toFixed(6);
+        });
+
+        pickerMarker.on('dragend', function() {
+          const pos = pickerMarker.getLatLng();
+          document.getElementById('hs-lat').value = pos.lat.toFixed(6);
+          document.getElementById('hs-lng').value = pos.lng.toFixed(6);
+        });
+      } else {
+        pickerMap.setView([validLat, validLng], 17);
+        pickerMarker.setLatLng([validLat, validLng]);
+      }
+
+      setTimeout(() => {
+        if (pickerMap) {
+          pickerMap.invalidateSize();
+          pickerMap.setView([validLat, validLng], 17);
+        }
+      }, 150);
+    }
+
+    function syncPickerMarkerFromInputs() {
+      const lat = parseFloat(document.getElementById('hs-lat').value);
+      const lng = parseFloat(document.getElementById('hs-lng').value);
+      if (!isNaN(lat) && !isNaN(lng) && pickerMap && pickerMarker) {
+        pickerMarker.setLatLng([lat, lng]);
+        pickerMap.panTo([lat, lng]);
+      }
+    }
+
+    function resetPickerToSceneCoords() {
+      const scene = tourData[currentSceneId];
+      if (!scene) return;
+      initOrUpdatePickerMap(scene.lat || 13.7563, scene.lng || 100.5018);
+    }
+
+    function openHotspotModalForNew(pitch, yaw) {
+      document.getElementById('hotspot-modal-title').textContent = 'เพิ่มจุด Hotspot ใหม่';
+      document.getElementById('hotspot-modal-coords').textContent = `Pitch: ${pitch}°, Yaw: ${yaw}°`;
+      document.getElementById('hs-id').value = '';
+      document.getElementById('hs-pitch').value = pitch;
+      document.getElementById('hs-yaw').value = yaw;
+      document.getElementById('hs-title').value = '';
+      document.getElementById('hs-desc').value = '';
+      document.getElementById('hs-image-url').value = '';
+      document.getElementById('hs-embedded-data-url').value = '';
+      document.getElementById('hs-export-image-path').value = '';
+      document.getElementById('hs-image-file').value = '';
+      document.getElementById('hs-direct-jump').checked = false;
+      clearHotspotImage();
+      populateTargetSceneDropdown('');
+
+      const modal = document.getElementById('hotspot-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const curScene = tourData[currentSceneId];
+      initOrUpdatePickerMap(curScene?.lat || 13.7563, curScene?.lng || 100.5018);
+      setTimeout(() => document.getElementById('hs-title').focus(), 100);
+    }
+
+    function openHotspotModalForCenter() {
+      const pitch = viewer ? parseFloat(viewer.getPitch().toFixed(2)) : 0;
+      const yaw = viewer ? parseFloat(viewer.getYaw().toFixed(2)) : 0;
+      openHotspotModalForNew(pitch, yaw);
+    }
+
+    function openHotspotModalForEdit(hsId) {
+      const hs = tourData[currentSceneId]?.hotspots.find(h => h.id === hsId);
+      if (!hs) return;
+
+      document.getElementById('hotspot-modal-title').textContent = 'แก้ไขจุด Hotspot';
+      document.getElementById('hotspot-modal-coords').textContent = `Pitch: ${hs.pitch}°, Yaw: ${hs.yaw}°`;
+      document.getElementById('hs-id').value = hs.id;
+      document.getElementById('hs-pitch').value = hs.pitch;
+      document.getElementById('hs-yaw').value = hs.yaw;
+      document.getElementById('hs-title').value = hs.title;
+      document.getElementById('hs-desc').value = hs.description || '';
+
+      const isEmbedded = hs.image && hs.image.startsWith('data:');
+      document.getElementById('hs-embedded-data-url').value = isEmbedded ? hs.image : '';
+      document.getElementById('hs-image-url').value = isEmbedded ? (hs.exportImagePath || 'embedded-thumb.jpg') : (hs.image || '');
+      document.getElementById('hs-export-image-path').value = hs.exportImagePath || '';
+      document.getElementById('hs-image-file').value = '';
+      document.getElementById('hs-direct-jump').checked = Boolean(hs.directJump);
+
+      const embedBadge = document.getElementById('hs-embed-badge');
+      if (isEmbedded) embedBadge.classList.remove('hidden');
+      else embedBadge.classList.add('hidden');
+
+      updateThumbnailPreview(hs.image || '');
+      populateTargetSceneDropdown(hs.targetSceneId || '');
+
+      const modal = document.getElementById('hotspot-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      const curScene = tourData[currentSceneId];
+      initOrUpdatePickerMap(hs.lat ?? curScene?.lat ?? 13.7563, hs.lng ?? curScene?.lng ?? 100.5018);
+    }
+
+    function closeHotspotModal() {
+      const modal = document.getElementById('hotspot-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    async function handleHotspotImageUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      try {
+        const compressedDataUrl = await compressImageToDataURL(file, 800, 0.85);
+        document.getElementById('hs-embedded-data-url').value = compressedDataUrl;
+        document.getElementById('hs-image-url').value = file.name;
+        updateThumbnailPreview(compressedDataUrl);
+
+        const suggestedPath = buildRememberedRelativePath(file, 'thumb');
+        document.getElementById('hs-export-image-path').value = suggestedPath;
+        document.getElementById('hs-embed-badge').classList.remove('hidden');
+      } catch (err) {
+        alert('ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาลองใหม่อีกครั้ง');
+      }
+    }
+
+    function handleHotspotImageUrlInput(val) {
+      document.getElementById('hs-embedded-data-url').value = '';
+      document.getElementById('hs-embed-badge').classList.add('hidden');
+      updateThumbnailPreview(val);
+      if (val && val.trim()) {
+        document.getElementById('hs-export-image-path').value = val.trim();
+      }
+    }
+
+    function updateThumbnailPreview(url) {
+      const box = document.getElementById('hs-image-preview-box');
+      const img = document.getElementById('hs-image-preview');
+      if (url && url.trim() !== '') {
+        img.src = url.trim();
+        box.classList.remove('hidden');
+      } else {
+        box.classList.add('hidden');
+        img.src = '';
+      }
+    }
+
+    function clearHotspotImage() {
+      document.getElementById('hs-image-url').value = '';
+      document.getElementById('hs-embedded-data-url').value = '';
+      document.getElementById('hs-export-image-path').value = '';
+      document.getElementById('hs-image-file').value = '';
+      document.getElementById('hs-embed-badge').classList.add('hidden');
+      updateThumbnailPreview('');
+    }
+
+    function saveHotspot() {
+      const title = document.getElementById('hs-title').value.trim();
+      if (!title) {
+        alert('กรุณาระบุ "ชื่อจุด (Title)" ก่อนบันทึกครับ');
+        document.getElementById('hs-title').focus();
+        return;
+      }
+
+      const id = document.getElementById('hs-id').value || ('hs_' + Date.now());
+      const pitch = parseFloat(document.getElementById('hs-pitch').value) || 0;
+      const yaw = parseFloat(document.getElementById('hs-yaw').value) || 0;
+      const description = document.getElementById('hs-desc').value.trim();
+      const embeddedDataUrl = document.getElementById('hs-embedded-data-url').value.trim();
+      const rawUrlInput = document.getElementById('hs-image-url').value.trim();
+      const rawExportImg = document.getElementById('hs-export-image-path').value.trim();
+      const targetSceneId = document.getElementById('hs-target-scene').value;
+      const directJump = document.getElementById('hs-direct-jump').checked;
+
+      const curScene = tourData[currentSceneId];
+      const lat = parseFloat(document.getElementById('hs-lat').value);
+      const lng = parseFloat(document.getElementById('hs-lng').value);
+
+      // Final image for both Studio & Export:
+      // 1) If user uploaded a file -> embeddedDataUrl (portable Base64 Data URI that always renders in exported HTML)
+      // 2) Otherwise -> external URL or relative path
+      const finalImageSrc = embeddedDataUrl || rawUrlInput;
+      let exportImagePath = '';
+      if (finalImageSrc) {
+        if (embeddedDataUrl) {
+          exportImagePath = rawExportImg || rawUrlInput || `${id}.jpg`;
+        } else if (/^https?:\/\//i.test(finalImageSrc)) {
+          exportImagePath = finalImageSrc;
+        } else {
+          const fallbackName = extractFilename(finalImageSrc) || `${id}.jpg`;
+          exportImagePath = ensureValidExportPath(rawExportImg || finalImageSrc, fallbackName, 'thumb');
+          rememberFolderFromPath(exportImagePath, 'thumb');
+        }
+      }
+
+      const hotspotObj = {
+        id,
+        pitch,
+        yaw,
+        title,
+        description,
+        image: finalImageSrc,
+        exportImagePath,
+        targetSceneId,
+        directJump,
+        lat: !isNaN(lat) ? lat : (curScene?.lat || 13.7563),
+        lng: !isNaN(lng) ? lng : (curScene?.lng || 100.5018)
+      };
+
+      const hotspots = tourData[currentSceneId].hotspots;
+      const existingIdx = hotspots.findIndex(h => h.id === id);
+      if (existingIdx >= 0) {
+        hotspots[existingIdx] = hotspotObj;
+      } else {
+        hotspots.push(hotspotObj);
+      }
+
+      closeHotspotModal();
+      initViewer(currentSceneId);
+    }
+
+    function deleteHotspot(hsId) {
+      if (!confirm('ต้องการลบจุด Hotspot นี้ใช่หรือไม่?')) return;
+      tourData[currentSceneId].hotspots = tourData[currentSceneId].hotspots.filter(h => h.id !== hsId);
+      initViewer(currentSceneId);
+    }
+
+    // =========================================================================
+    // 6. SCENE MANAGEMENT (IMPORT PANORAMA + CLICKABLE OSM PICKER)
+    // =========================================================================
+    function updateScenePickedCoordinates(lat, lng) {
+      document.getElementById('scene-lat').value = lat.toFixed(6);
+      document.getElementById('scene-lng').value = lng.toFixed(6);
+      const readout = document.getElementById('scene-picked-coords-display');
+      if (readout) {
+        readout.textContent = `Lat: ${lat.toFixed(6)}, Lng: ${lng.toFixed(6)}`;
+      }
+    }
+
+    function initOrUpdateScenePickerMap(lat, lng) {
+      const validLat = !isNaN(lat) ? lat : 6.87563;
+      const validLng = !isNaN(lng) ? lng : 101.25018;
+      updateScenePickedCoordinates(validLat, validLng);
+
+      if (!scenePickerMap) {
+        scenePickerMap = L.map('scene-picker-map', {
+          center: [validLat, validLng],
+          zoom: 17,
+          attributionControl: false
+        });
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19
+        }).addTo(scenePickerMap);
+
+        scenePickerMarker = L.marker([validLat, validLng], { draggable: true }).addTo(scenePickerMap);
+
+        scenePickerMap.on('click', function(e) {
+          const { lat: cLat, lng: cLng } = e.latlng;
+          scenePickerMarker.setLatLng([cLat, cLng]);
+          updateScenePickedCoordinates(cLat, cLng);
+        });
+
+        scenePickerMarker.on('dragend', function() {
+          const pos = scenePickerMarker.getLatLng();
+          updateScenePickedCoordinates(pos.lat, pos.lng);
+        });
+      } else {
+        scenePickerMap.setView([validLat, validLng], 17);
+        scenePickerMarker.setLatLng([validLat, validLng]);
+      }
+
+      setTimeout(() => {
+        if (scenePickerMap) {
+          scenePickerMap.invalidateSize();
+          scenePickerMap.setView([validLat, validLng], 17);
+        }
+      }, 150);
+    }
+
+    function centerScenePickerToCurrentMap() {
+      if (mainMinimap) {
+        const center = mainMinimap.getCenter();
+        initOrUpdateScenePickerMap(center.lat, center.lng);
+      } else {
+        const curScene = tourData[currentSceneId];
+        initOrUpdateScenePickerMap(curScene?.lat || 13.7563, curScene?.lng || 100.5018);
+      }
+    }
+
+    function openAddSceneModal() {
+      pendingNewScenePreviewUrl = '';
+      document.getElementById('scene-title').value = '';
+      document.getElementById('scene-url').value = '';
+      document.getElementById('scene-file').value = '';
+      document.getElementById('scene-export-path').value = normalizeFolderPath(lastUsedSceneFolder);
+      const statusEl = document.getElementById('scene-file-status');
+      statusEl.textContent = '';
+      statusEl.classList.add('hidden');
+
+      const curScene = tourData[currentSceneId];
+      const defaultLat = curScene ? (curScene.lat + 0.0004) : 6.87563;
+      const defaultLng = curScene ? (curScene.lng + 0.0004) : 101.25018;
+
+      const modal = document.getElementById('scene-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      initOrUpdateScenePickerMap(defaultLat, defaultLng);
+      setTimeout(() => document.getElementById('scene-title').focus(), 100);
+    }
+
+    function closeAddSceneModal() {
+      const modal = document.getElementById('scene-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleSceneFileUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const objectUrl = URL.createObjectURL(file);
+      pendingNewScenePreviewUrl = objectUrl;
+      document.getElementById('scene-url').value = file.name;
+
+      const suggestedPath = buildRememberedRelativePath(file, 'scene');
+      document.getElementById('scene-export-path').value = suggestedPath;
+
+      const statusEl = document.getElementById('scene-file-status');
+      statusEl.textContent = `✓ โหลดไฟล์ "${file.name}" สำเร็จ (พาธส่งออก: ${suggestedPath})`;
+      statusEl.classList.remove('hidden');
+
+      if (!document.getElementById('scene-title').value.trim()) {
+        document.getElementById('scene-title').value = file.name.replace(/\.[^/.]+$/, '');
+      }
+    }
+
+    function handleSceneUrlInput(val) {
+      pendingNewScenePreviewUrl = '';
+      const statusEl = document.getElementById('scene-file-status');
+      statusEl.classList.add('hidden');
+
+      const trimmed = val.trim();
+      if (trimmed) {
+        document.getElementById('scene-export-path').value = buildRememberedRelativePath(trimmed, 'scene');
+      } else {
+        document.getElementById('scene-export-path').value = normalizeFolderPath(lastUsedSceneFolder);
+      }
+    }
+
+    function addNewScene() {
+      const title = document.getElementById('scene-title').value.trim();
+      const rawUrlInput = document.getElementById('scene-url').value.trim();
+      const panorama = pendingNewScenePreviewUrl || rawUrlInput;
+      const rawExportPath = document.getElementById('scene-export-path').value.trim();
+      const lat = parseFloat(document.getElementById('scene-lat').value);
+      const lng = parseFloat(document.getElementById('scene-lng').value);
+
+      if (!title || !panorama) {
+        alert('กรุณากรอกชื่อสถานที่ และเลือกไฟล์ภาพพาโนรามา 360° หรือวาง URL ก่อนครับ');
+        return;
+      }
+
+      const newId = 'scene_' + Date.now();
+      const fallbackFilename = extractFilename(rawUrlInput) || `${newId}.jpg`;
+      const finalExportPath = ensureValidExportPath(rawExportPath, fallbackFilename, 'scene');
+      rememberFolderFromPath(finalExportPath, 'scene');
+
+      tourData[newId] = {
+        id: newId,
+        title,
+        panorama,
+        exportPath: finalExportPath,
+        lat: !isNaN(lat) ? lat : 13.7563,
+        lng: !isNaN(lng) ? lng : 100.5018,
+        hotspots: []
+      };
+
+      pendingNewScenePreviewUrl = '';
+      closeAddSceneModal();
+      initViewer(newId);
+    }
+
+    function deleteScene(sceneId) {
+      if (!confirm(`ต้องการลบฉาก "${tourData[sceneId].title}" ใช่หรือไม่?`)) return;
+      delete tourData[sceneId];
+      Object.values(tourData).forEach(s => {
+        s.hotspots.forEach(h => {
+          if (h.targetSceneId === sceneId) h.targetSceneId = '';
+        });
+      });
+      const nextSceneId = Object.keys(tourData)[0];
+      initViewer(nextSceneId);
+    }
+
+    // =========================================================================
+    // 7. INFO VIEWER MODAL (PREVIEW MODE)
+    // =========================================================================
+    function openInfoViewerModal(hs) {
+      document.getElementById('info-viewer-title').textContent = hs.title;
+      document.getElementById('info-viewer-coords').textContent = `พิกัดแผนที่: ${Number(hs.lat || 0).toFixed(5)}, ${Number(hs.lng || 0).toFixed(5)}`;
+      document.getElementById('info-viewer-desc').textContent = hs.description || 'ไม่มีรายละเอียดเพิ่มเติม';
+
+      const imgWrap = document.getElementById('info-viewer-img-wrap');
+      const imgEl = document.getElementById('info-viewer-img');
+      if (hs.image) {
+        imgEl.src = hs.image;
+        imgWrap.classList.remove('hidden');
+      } else {
+        imgWrap.classList.add('hidden');
+      }
+
+      const jumpBtn = document.getElementById('info-viewer-jump-btn');
+      if (hs.targetSceneId && tourData[hs.targetSceneId]) {
+        pendingJumpSceneId = hs.targetSceneId;
+        document.getElementById('info-viewer-jump-label').textContent = `ไปยัง: ${tourData[hs.targetSceneId].title}`;
+        jumpBtn.classList.remove('hidden');
+        jumpBtn.classList.add('inline-flex');
+      } else {
+        pendingJumpSceneId = null;
+        jumpBtn.classList.add('hidden');
+        jumpBtn.classList.remove('inline-flex');
+      }
+
+      const modal = document.getElementById('info-viewer-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeInfoViewerModal() {
+      const modal = document.getElementById('info-viewer-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function executeJumpScene() {
+      if (pendingJumpSceneId && tourData[pendingJumpSceneId]) {
+        const target = pendingJumpSceneId;
+        closeInfoViewerModal();
+        initViewer(target);
+      }
+    }
+
+    // =========================================================================
+    // 8. EXPORT STANDALONE HTML (EMBEDDED THUMBNAILS + SYNCHRONIZED OSM)
+    // =========================================================================
+    function exportToHTML() {
+      const scenes = Object.values(tourData);
+      const totalHotspots = scenes.reduce((sum, s) => sum + s.hotspots.length, 0);
+
+      if (totalHotspots < 10) {
+        const proceed = confirm(
+          `ขณะนี้คุณมีจุด Hotspot ทั้งหมด ${totalHotspots} จุด (แนะนำอย่างน้อย 10 จุด)\nคุณต้องการส่งออกไฟล์ HTML เลยหรือไม่?`
+        );
+        if (!proceed) return;
+      }
+
+      const exportScenesPayload = {};
+      const requiredAssetPaths = new Set();
+
+      scenes.forEach(scene => {
+        const sceneRelPath = ensureValidExportPath(scene.exportPath, `${scene.id}.jpg`, 'scene');
+        requiredAssetPaths.add(sceneRelPath);
+
+        exportScenesPayload[scene.id] = {
+          id: scene.id,
+          title: scene.title,
+          panorama: sceneRelPath,
+          lat: scene.lat,
+          lng: scene.lng,
+          hotspots: scene.hotspots.map(hs => {
+            // Preserve embedded Data URI (uploaded file) or full HTTP(S) URL so thumbnails always render in exported HTML!
+            let exportedThumbSrc = '';
+            if (hs.image && (hs.image.startsWith('data:') || /^https?:\/\//i.test(hs.image))) {
+              exportedThumbSrc = hs.image;
+            } else if (hs.exportImagePath || hs.image) {
+              const fallbackThumb = extractFilename(hs.image) || `${hs.id}.jpg`;
+              exportedThumbSrc = ensureValidExportPath(hs.exportImagePath || hs.image, fallbackThumb, 'thumb');
+              requiredAssetPaths.add(exportedThumbSrc);
+            }
+
+            return {
+              id: hs.id,
+              pitch: hs.pitch,
+              yaw: hs.yaw,
+              title: hs.title,
+              description: hs.description,
+              image: exportedThumbSrc,
+              targetSceneId: hs.targetSceneId,
+              directJump: hs.directJump,
+              lat: hs.lat,
+              lng: hs.lng
+            };
+          })
+        };
+      });
+
+      const exportedDataJSON = JSON.stringify(exportScenesPayload, null, 2);
+      const firstSceneId = currentSceneId || Object.keys(exportScenesPayload)[0];
+
+      const standaloneHTML = `<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>360° Virtual Tour (Pannellum + OpenStreetMap)</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css" />
+  <script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"><\/script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"><\/script>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Prompt', sans-serif; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #0f172a; }
+    #panorama { width: 100%; height: 100%; }
+
+    /* Scene Switcher Bar */
+    .scene-bar {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 40; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+      background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(10px);
+      padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.15);
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45); max-width: 92vw;
+    }
+    .scene-btn {
+      background: transparent; color: #cbd5e1; border: 1px solid transparent;
+      padding: 6px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; transition: 0.2s;
+    }
+    .scene-btn:hover { color: #fff; background: rgba(255,255,255,0.08); }
+    .scene-btn.active { background: #2563eb; color: #fff; font-weight: 600; }
+
+    /* Pannellum Custom Hotspot Container (Fixed anchor & visibility) */
+    .pnlm-hotspot-base.vt-hotspot {
+      width: 44px !important;
+      height: 44px !important;
+      margin-left: -22px !important;
+      margin-top: -22px !important;
+      cursor: pointer;
+      z-index: 20 !important;
+      overflow: visible !important;
+      background: transparent !important;
+      border: none !important;
+    }
+    .pnlm-hotspot-base.vt-hotspot:hover {
+      z-index: 9999 !important;
+    }
+    .vt-pin {
+      width: 44px; height: 44px; border-radius: 50%;
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      border: 3px solid #fff; box-shadow: 0 4px 16px rgba(0,0,0,0.65);
+      display: flex; align-items: center; justify-content: center; color: #fff;
+      transition: transform 0.2s ease; position: relative;
+    }
+    .vt-pin.is-link { background: linear-gradient(135deg, #10b981, #059669); }
+    .vt-hotspot:hover .vt-pin { transform: scale(1.18); }
+    .vt-pin::after {
+      content: ''; position: absolute; inset: -6px; border-radius: 50%;
+      border: 2px solid rgba(56, 189, 248, 0.8); animation: pulse 2s infinite; pointer-events: none;
+    }
+    .vt-num-badge {
+      position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 4px;
+      border-radius: 999px; background: #0f172a; color: #38bdf8; border: 1.5px solid #ffffff;
+      font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.65);
+    }
+    @keyframes pulse { 0% { transform: scale(0.9); opacity: 0.9; } 100% { transform: scale(1.45); opacity: 0; } }
+
+    .vt-hover-bridge {
+      position: absolute; bottom: 44px; left: 50%; transform: translateX(-50%);
+      padding-bottom: 12px; display: none; width: 290px; z-index: 10000;
+    }
+    .vt-hotspot:hover .vt-hover-bridge { display: block; animation: fadeUp 0.18s ease-out; }
+    @keyframes fadeUp { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+    .vt-hover-card {
+      background: rgba(15, 23, 42, 0.97); backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.4); border-radius: 14px;
+      overflow: hidden; box-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.8);
+      color: #f8fafc; text-align: left; white-space: normal;
+    }
+    .vt-hover-card::after {
+      content: ''; position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+      border-width: 7px 7px 0; border-style: solid;
+      border-color: rgba(15, 23, 42, 0.97) transparent transparent transparent;
+    }
+    .vt-hover-thumb { width: 100%; height: 140px; object-fit: cover; display: block; background: #020617; border-bottom: 1px solid rgba(51, 65, 85, 0.8); }
+    .vt-hover-body { padding: 12px 14px; }
+    .vt-hover-title { font-size: 14px; font-weight: 600; color: #ffffff; line-height: 1.35; }
+    .vt-hover-desc {
+      font-size: 12px; color: #cbd5e1; line-height: 1.5; margin-top: 5px;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .vt-hover-footer {
+      margin-top: 9px; padding-top: 7px; border-top: 1px solid rgba(51, 65, 85, 0.8);
+      font-size: 11px; font-weight: 500; color: #38bdf8;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .vt-hover-footer.is-link { color: #34d399; }
+
+    /* Bottom-Left Floating OpenStreetMap */
+    .osm-float-box {
+      position: fixed; bottom: 20px; left: 20px; width: 310px; height: 225px;
+      z-index: 40; border-radius: 14px; overflow: hidden;
+      border: 2px solid rgba(148, 163, 184, 0.45);
+      box-shadow: 0 15px 35px rgba(0,0,0,0.65); background: #0f172a; transition: 0.25s;
+    }
+    .osm-float-box.minimized { width: 195px; height: 38px; }
+    .osm-float-box.expanded { width: 430px; height: 320px; }
+    .osm-header {
+      height: 36px; background: rgba(15, 23, 42, 0.95); color: #e2e8f0;
+      padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; font-weight: 500; border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .osm-toggle-btn {
+      background: rgba(255,255,255,0.1); color: #fff; border: none;
+      border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer;
+    }
+    #export-osm-map { width: 100%; height: calc(100% - 36px); }
+    .osm-dot {
+      display: flex; align-items: center; justify-content: center; border-radius: 50%;
+      color: #fff; font-weight: 700; font-size: 11px; border: 2px solid #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.55); transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .osm-dot.highlighted {
+      transform: scale(1.35);
+      box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.85), 0 4px 12px rgba(0,0,0,0.75);
+    }
+
+    /* Full Info Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: #0f172a; border: 1px solid #334155; border-radius: 18px;
+      width: 100%; max-width: 440px; overflow: hidden; color: #f8fafc;
+      box-shadow: 0 25px 50px -12px rgba(0,0,0,0.75);
+    }
+    .modal-img { width: 100%; height: 220px; object-fit: cover; display: block; background: #020617; }
+    .modal-body { padding: 22px; }
+    .modal-title { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+    .modal-coords { font-size: 11px; color: #38bdf8; margin-bottom: 10px; font-family: monospace; }
+    .modal-desc { font-size: 14px; color: #cbd5e1; line-height: 1.65; margin-bottom: 20px; white-space: pre-line; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
+    .btn { padding: 9px 16px; border-radius: 10px; font-size: 13px; font-weight: 500; cursor: pointer; border: none; }
+    .btn-close { background: #1e293b; color: #e2e8f0; }
+    .btn-jump { background: #10b981; color: #fff; font-weight: 600; }
+  </style>
+</head>
+<body>
+
+  <div class="scene-bar" id="scene-bar"></div>
+  <div id="panorama"></div>
+
+  <!-- Bottom-Left Floating OpenStreetMap -->
+  <div class="osm-float-box" id="osm-float-box">
+    <div class="osm-header">
+      <span>แผนที่ฐาน OpenStreetMap</span>
+      <button class="osm-toggle-btn" onclick="toggleOsmSize()">ย่อ/ขยาย</button>
+    </div>
+    <div id="export-osm-map"></div>
+  </div>
+
+  <!-- Info Modal -->
+  <div class="modal-backdrop" id="info-modal" onclick="if(event.target===this) closeModal()">
+    <div class="modal-card">
+      <img id="m-img" class="modal-img" src="" alt="" style="display:none;" onerror="this.style.display='none'" />
+      <div class="modal-body">
+        <h2 class="modal-title" id="m-title"></h2>
+        <div class="modal-coords" id="m-coords"></div>
+        <p class="modal-desc" id="m-desc"></p>
+        <div class="modal-actions">
+          <button class="btn btn-close" onclick="closeModal()">ปิดหน้าต่าง</button>
+          <button class="btn btn-jump" id="m-jump" style="display:none;"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TOUR_SCENES = ${exportedDataJSON};
+    let viewer = null;
+    let currentScene = '${firstSceneId}';
+    let osmMap = null;
+    let osmLayer = null;
+    let osmMarkerRefs = {};
+    let osmSize = 'normal';
+
+    function esc(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function highlightOsmPin(hsId, active) {
+      const m = osmMarkerRefs[hsId];
+      if (!m || !m.getElement()) return;
+      const dot = m.getElement().querySelector('.osm-dot');
+      if (dot) {
+        if (active) { dot.classList.add('highlighted'); m.openTooltip(); }
+        else { dot.classList.remove('highlighted'); m.closeTooltip(); }
+      }
+    }
+
+    function renderSceneBar() {
+      const bar = document.getElementById('scene-bar');
+      bar.innerHTML = '';
+      Object.values(TOUR_SCENES).forEach(s => {
+        const btn = document.createElement('button');
+        btn.className = 'scene-btn' + (s.id === currentScene ? ' active' : '');
+        btn.textContent = s.title;
+        btn.onclick = () => loadTour(s.id);
+        bar.appendChild(btn);
+      });
+    }
+
+    function createHotspot(div, hs) {
+      div.classList.add('vt-hotspot');
+      const hasTarget = hs.targetSceneId && TOUR_SCENES[hs.targetSceneId];
+      const targetTitle = hasTarget ? TOUR_SCENES[hs.targetSceneId].title : '';
+      const num = hs._index || '';
+
+      const pin = document.createElement('div');
+      pin.className = 'vt-pin' + (hasTarget ? ' is-link' : '');
+      pin.innerHTML = (hasTarget
+        ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>'
+        : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>')
+        + (num ? '<span class="vt-num-badge">' + num + '</span>' : '');
+
+      const bridge = document.createElement('div');
+      bridge.className = 'vt-hover-bridge';
+
+      const card = document.createElement('div');
+      card.className = 'vt-hover-card';
+
+      if (hs.image) {
+        const img = document.createElement('img');
+        img.className = 'vt-hover-thumb';
+        img.src = hs.image;
+        img.alt = hs.title || '';
+        img.onerror = function() { this.style.display = 'none'; };
+        card.appendChild(img);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'vt-hover-body';
+      body.innerHTML =
+        '<div class="vt-hover-title">' + (num ? '<span style="color:#38bdf8;margin-right:4px;">#' + num + '</span>' : '') + esc(hs.title) + '</div>' +
+        (hs.description ? '<div class="vt-hover-desc">' + esc(hs.description) + '</div>' : '') +
+        (hasTarget
+          ? '<div class="vt-hover-footer is-link"><span>ไปยัง: ' + esc(targetTitle) + '</span><span>คลิก →</span></div>'
+          : '<div class="vt-hover-footer"><span>คลิกเพื่ออ่านรายละเอียดเต็ม</span></div>');
+
+      card.appendChild(body);
+      bridge.appendChild(card);
+      div.appendChild(pin);
+      div.appendChild(bridge);
+
+      div.addEventListener('mouseenter', () => highlightOsmPin(hs.id, true));
+      div.addEventListener('mouseleave', () => highlightOsmPin(hs.id, false));
+
+      div.onclick = (e) => {
+        e.stopPropagation();
+        if (hasTarget && hs.directJump) {
+          loadTour(hs.targetSceneId);
+        } else {
+          openModal(hs);
+        }
+      };
+    }
+
+    function openModal(hs) {
+      document.getElementById('m-title').textContent = hs.title;
+      document.getElementById('m-coords').textContent = 'พิกัดแผนที่: ' + Number(hs.lat || 0).toFixed(5) + ', ' + Number(hs.lng || 0).toFixed(5);
+      document.getElementById('m-desc').textContent = hs.description || '';
+      const img = document.getElementById('m-img');
+      if (hs.image) { img.src = hs.image; img.style.display = 'block'; }
+      else { img.style.display = 'none'; }
+
+      const jumpBtn = document.getElementById('m-jump');
+      if (hs.targetSceneId && TOUR_SCENES[hs.targetSceneId]) {
+        jumpBtn.style.display = 'inline-block';
+        jumpBtn.textContent = 'ไปยัง: ' + TOUR_SCENES[hs.targetSceneId].title;
+        jumpBtn.onclick = () => { closeModal(); loadTour(hs.targetSceneId); };
+      } else {
+        jumpBtn.style.display = 'none';
+      }
+      document.getElementById('info-modal').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('info-modal').classList.remove('open');
+    }
+
+    function initOsmMap() {
+      const s = TOUR_SCENES[currentScene] || Object.values(TOUR_SCENES)[0];
+      osmMap = L.map('export-osm-map', {
+        center: [s.lat || 13.7563, s.lng || 100.5018],
+        zoom: 17,
+        attributionControl: false
+      });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(osmMap);
+      osmLayer = L.layerGroup().addTo(osmMap);
+      setTimeout(() => { osmMap.invalidateSize(); updateOsmMarkers(); }, 200);
+    }
+
+    function updateOsmMarkers() {
+      if (!osmMap || !osmLayer) return;
+      osmLayer.clearLayers();
+      osmMarkerRefs = {};
+      Object.values(TOUR_SCENES).forEach(s => {
+        const isCur = s.id === currentScene;
+        if (typeof s.lat === 'number' && typeof s.lng === 'number') {
+          const sIcon = L.divIcon({
+            className: '',
+            html: '<div class="osm-dot" style="width:24px;height:24px;background:' + (isCur ? '#2563eb' : '#475569') + ';">360</div>',
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
+          });
+          const sm = L.marker([s.lat, s.lng], { icon: sIcon }).bindTooltip('ฉาก: ' + s.title, { direction: 'top' });
+          sm.on('click', () => { if (s.id !== currentScene) loadTour(s.id); });
+          sm.addTo(osmLayer);
+        }
+        s.hotspots.forEach((hs, i) => {
+          const lat = typeof hs.lat === 'number' ? hs.lat : s.lat;
+          const lng = typeof hs.lng === 'number' ? hs.lng : s.lng;
+          if (typeof lat !== 'number' || typeof lng !== 'number') return;
+          const color = isCur ? (hs.targetSceneId ? '#10b981' : '#06b6d4') : '#64748b';
+          const icon = L.divIcon({
+            className: '',
+            html: '<div class="osm-dot" style="width:22px;height:22px;background:' + color + ';">' + (i + 1) + '</div>',
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+          });
+          const m = L.marker([lat, lng], { icon }).bindTooltip('#' + (i + 1) + ' ' + hs.title, { direction: 'top' });
+          m.on('click', () => {
+            if (s.id !== currentScene) {
+              loadTour(s.id);
+              setTimeout(() => { if (viewer) viewer.lookAt(hs.pitch, hs.yaw, 100, 800); }, 500);
+            } else if (viewer) {
+              viewer.lookAt(hs.pitch, hs.yaw, 100, 800);
+            }
+          });
+          m.addTo(osmLayer);
+          osmMarkerRefs[hs.id] = m;
+        });
+      });
+      const cur = TOUR_SCENES[currentScene];
+      if (cur && typeof cur.lat === 'number' && typeof cur.lng === 'number') {
+        osmMap.panTo([cur.lat, cur.lng]);
+      }
+    }
+
+    function toggleOsmSize() {
+      const box = document.getElementById('osm-float-box');
+      if (osmSize === 'normal') { osmSize = 'expanded'; box.className = 'osm-float-box expanded'; }
+      else if (osmSize === 'expanded') { osmSize = 'minimized'; box.className = 'osm-float-box minimized'; }
+      else { osmSize = 'normal'; box.className = 'osm-float-box'; }
+      setTimeout(() => { if (osmMap) osmMap.invalidateSize(); }, 260);
+    }
+
+    function loadTour(sceneId) {
+      currentScene = sceneId;
+      renderSceneBar();
+      const scenesConfig = {};
+      Object.values(TOUR_SCENES).forEach(s => {
+        scenesConfig[s.id] = {
+          title: s.title,
+          type: 'equirectangular',
+          panorama: s.panorama,
+          autoLoad: true,
+          hotSpots: s.hotspots.map((h, idx) => ({
+            pitch: h.pitch,
+            yaw: h.yaw,
+            cssClass: 'vt-hotspot',
+            createTooltipFunc: createHotspot,
+            createTooltipArgs: Object.assign({}, h, { _index: idx + 1 })
+          }))
+        };
+      });
+      if (viewer) { try { viewer.destroy(); } catch(e) {} }
+      document.getElementById('panorama').innerHTML = '';
+      viewer = pannellum.viewer('panorama', {
+        default: { firstScene: sceneId, sceneFadeDuration: 600, autoLoad: true },
+        scenes: scenesConfig
+      });
+      viewer.on('scenechange', id => {
+        currentScene = id;
+        renderSceneBar();
+        updateOsmMarkers();
+      });
+      updateOsmMarkers();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initOsmMap();
+      loadTour(currentScene);
+    });
+  <\/script>
+</body>
+</html>`;
+
+      const blob = new Blob([standaloneHTML], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'virtual-tour-360.html';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showExportFolderSummary(Array.from(requiredAssetPaths));
+    }
+
+    function showExportFolderSummary(paths) {
+      const lines = ['📁 โฟลเดอร์เว็บไซต์ของคุณ/', ' ├── 📄 virtual-tour-360.html (ฝังรูปภาพย่อในตัวแล้ว)'];
+      paths.sort().forEach((p, i) => {
+        const prefix = i === paths.length - 1 ? ' └── 🖼️ ' : ' ├── 🖼️ ';
+        lines.push(prefix + p);
+      });
+      document.getElementById('export-folder-tree').textContent = lines.join('\n');
+
+      const modal = document.getElementById('export-summary-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeExportSummaryModal() {
+      const modal = document.getElementById('export-summary-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function escapeHTML(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // Boot Application
+    window.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      updateRememberedFolderBadge();
+      initMainMinimap();
+      initViewer('scene_1');
+    });
+  </script>
+</body>
+</html>
